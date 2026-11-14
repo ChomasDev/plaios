@@ -57,6 +57,7 @@ export type {
 } from "./database/database.js";
 export type { Environment } from "./env/environment.js";
 export type {
+  GuestPolicy,
   InputAttachment,
   InputChannel,
   InputImageAttachment,
