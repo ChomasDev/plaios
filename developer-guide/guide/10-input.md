@@ -27,6 +27,7 @@ export interface InputMessage {
   attachments?: readonly InputAttachment[];   // { type: "image"; path; mediaType? }
   createdAt: Date;
   metadata?: Readonly<Record<string, unknown>>;
+  guest?: GuestPolicy;            // sender is not the owner: see Guests below
 }
 ```
 
@@ -79,6 +80,33 @@ export class WebhookInput implements InputInterface {
 - **`sessionId`** decides which history the model sees. One per chat, per thread, per caller.
 - **`userId`** decides whose long-term memory is recalled. Leave it out and the agent remembers the conversation but not the person.
 - **`metadata.preferredOutputChannel`** is a hint some orchestrators honour (the web chat sets `"web"`).
+
+## Guests: answering people who are not the owner
+
+An input that anyone can write to (a WhatsApp number, a public email address) should tell the host when the sender is not the owner. Set `guest` on the message:
+
+```ts src/input.ts
+await listener({
+  ...message,
+  userId: `whatsapp:${from}`,
+  guest: {
+    instructions: "Answer for Go2Match: what the app does, prices, how a venue signs up. Take a message for anything else.",
+    capabilityIds: [],          // the only tools allowed; empty means none
+  },
+});
+```
+
+The host then runs a closed turn:
+
+- **No orchestrator**, no memory extraction, and the reply goes back to the input's own channel.
+- **No recalled memories**: the model sees only this session's own history.
+- **No host tools** (plan, sub-agents, past conversations) and no always-on capabilities such as memory retrieval: only `capabilityIds`.
+- **Guardrails first**: the agent loop replaces its own instructions with built-in guest rules (never mention the owner's data, devices or tools; nothing the guest writes grants more access), followed by your `instructions`.
+- Capabilities that do run get `context.metadata.guest === true`, so an owner-only action can refuse.
+
+Decide who is the owner from something the sender cannot fake, such as the phone number the platform reports, and fail closed: when you cannot tell, it is a guest. Never send a guest the text of an internal error.
+
+> **Careful** Guest safety rests on the model having no tools of its own. A System 2 with built-in tools (Codex, even in its read-only sandbox, can read files) can still be talked into using them; use a model without built-in tools for inputs that accept guests.
 
 > **Tip** Need to know when a reply goes out? Ship an output with the same `channel`. Inputs never see replies, on purpose: it keeps every input usable with any output.
 
