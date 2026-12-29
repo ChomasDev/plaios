@@ -1,6 +1,6 @@
 {
   "name": "@plaios/package-manager",
-  "version": "0.10.8",
+  "version": "0.10.9",
   "description": "CLI for creating and managing PLAIOS plugin packages",
   "type": "module",
   "bin": {

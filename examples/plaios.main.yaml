@@ -227,7 +227,7 @@ components:
     enabled: false
     config: {}
   - package: "@plaios/voice-live"
-    version: 0.3.1
+    version: 0.3.2
     interface: voice-live.input
     instanceId: input:voice-live
     enabled: false
