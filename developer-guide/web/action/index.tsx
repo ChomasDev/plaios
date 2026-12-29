@@ -11,7 +11,7 @@ import { Markdown, openSection } from "./markdown.js";
 export default function DeveloperGuide(_props: MicrofrontendProps) {
   const current = useCurrentChapter();
 
-  return <div className="dg-page">
+  return <div data-slot="frame" className="dg-page">
     <Hero />
     <section className="dg-map-section" aria-labelledby="dg-map-title">
       <h2 id="dg-map-title" tabIndex={-1} className="dg-section-title">The map</h2>
@@ -27,7 +27,7 @@ export default function DeveloperGuide(_props: MicrofrontendProps) {
     <div className="dg-layout">
       <Contents current={current} />
       <div className="dg-chapters">
-        {GUIDE.map((chapter, index) => <ChapterView key={chapter.id} chapter={chapter} number={index + 1} />)}
+        {GUIDE.map((chapter) => <ChapterView key={chapter.id} chapter={chapter} />)}
       </div>
     </div>
   </div>;
@@ -77,14 +77,11 @@ function Contents({ current }: { current?: string }) {
   </nav>;
 }
 
-function ChapterView({ chapter, number }: { chapter: Chapter; number: number }) {
+function ChapterView({ chapter }: { chapter: Chapter }) {
   return <article id={chapter.id} tabIndex={-1} className="dg-chapter" data-chapter={chapter.id}>
     <header>
-      <span className="dg-number">{String(number).padStart(2, "0")}</span>
-      <div>
-        <h2 className="dg-chapter-title">{chapter.title}</h2>
-        <p className="dg-tagline">{chapter.tagline}</p>
-      </div>
+      <h2 className="dg-chapter-title">{chapter.title}</h2>
+      <p className="dg-tagline">{chapter.tagline}</p>
     </header>
     <Markdown text={chapter.markdown} />
     <button className="dg-back" type="button" onClick={() => openSection("dg-contents")}>Back to chapters</button>

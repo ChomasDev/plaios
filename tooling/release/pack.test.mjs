@@ -102,21 +102,6 @@ test("binary exceptions are tied to the named product and exact runtime location
   assert.equal(allowedFile("@plaios/output-video", "receiver/profile.png"), false);
 });
 
-test("Voce ships only its named orb assets and font license in the host package", () => {
-  const host = "@plaios/app-dynamic";
-  const directory = "web/src/features/voice/orb/";
-
-  for (const asset of ["manrope.woff2", "outfit.woff2", "orb.webp", "OFL.txt"]) {
-    assert.ok(allowedFile(host, directory + asset), asset);
-    assert.equal(allowedFile("@plaios/other", directory + asset), false, asset);
-    assert.equal(allowedFile(host, "web/public/" + asset), false, asset);
-  }
-
-  for (const file of ["other.woff2", "photo.webp", "notes.txt", "nested/orb.webp"]) {
-    assert.equal(allowedFile(host, directory + file), false, file);
-  }
-});
-
 test("packed dependency declarations must resolve inside the release", () => {
   const versions = new Map([["@plaios/core", "1.2.3"]]);
 

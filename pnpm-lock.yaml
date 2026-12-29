@@ -29,6 +29,9 @@ importers:
       '@fontsource-variable/noto-sans':
         specifier: ^5.2.8
         version: 5.3.0
+      '@fontsource-variable/schibsted-grotesk':
+        specifier: ^6.0.1
+        version: 6.0.1
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.1
         version: 1.32.1(zod@4.6.7)
@@ -2139,6 +2142,9 @@ packages:
 
   '@fontsource-variable/noto-sans@5.3.0':
     resolution: {integrity: sha512-e3ZuxzY9AL2psXPZlhwhnYrHUHv6PMoyK9MQ7croF0CUgURLqu9EMjW7q2FgVLwij1tjLsIHQrnwQ8aUcg4BiA==}
+
+  '@fontsource-variable/schibsted-grotesk@6.0.1':
+    resolution: {integrity: sha512-zFRV+tYg8CNX9I22UvAG/RGOj+oeobfH2DeyVcyoDWvsiXXjpPx/hs0glx5LDWc3kAB99RvncrB5gG2yJfv+pw==}
 
   '@hapi/boom@9.1.4':
     resolution: {integrity: sha512-Ls1oH8jaN1vNsqcaHVYJrKmgMcKsC1wcp8bujvXrHaAqD2iDYq3HoOwsxwo09Cuda5R5nC0o0IxlrlTuvPuzSw==}
@@ -7971,6 +7977,8 @@ snapshots:
   '@floating-ui/utils@0.2.12': {}
 
   '@fontsource-variable/noto-sans@5.3.0': {}
+
+  '@fontsource-variable/schibsted-grotesk@6.0.1': {}
 
   '@hapi/boom@9.1.4':
     dependencies:

@@ -15,6 +15,8 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -26,6 +28,8 @@
   --color-primary-hover: var(--primary-hover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
   --radius-sm: calc(var(--radius) * 0.6);
@@ -35,48 +39,59 @@
 }
 
 :root {
+  color-scheme: light;
   --font-ui:
-    Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
-  --font-code: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --primary: #006d72;
-  --primary-hover: #00575c;
+    "Schibsted Grotesk Variable", ui-sans-serif, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-code: "SFMono-Regular", ui-monospace, Consolas, "Liberation Mono", monospace;
+  --background: #fff;
+  --foreground: #16201f;
+  --card: #fff;
+  --card-foreground: #16201f;
+  /* Menus and floating windows sit on this; in dark mode it is a step lighter than the page. */
+  --popover: #fff;
+  --popover-foreground: #16201f;
+  --primary: #00696b;
+  --primary-hover: #005658;
   --primary-foreground: #fff;
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: #526870;
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: #9c1932;
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: #006d72;
-  --radius: 0.625rem;
+  --secondary: #ecefee;
+  --secondary-foreground: #16201f;
+  --muted: #f3f5f4;
+  --muted-foreground: #5b6463;
+  --accent: #f3f5f4;
+  --accent-foreground: #16201f;
+  --destructive: #b3261e;
+  --warning: #9a5200;
+  --success: #1b7046;
+  --border: #e1e4e3;
+  --input: #cdd2d1;
+  --ring: #00696b;
+  --radius: 0.75rem;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --primary: #85d9d5;
-  --primary-hover: #a2edeb;
-  --primary-foreground: #0e171b;
-  --secondary: oklch(0.274 0.006 286.033);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: #a2b7bd;
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: #ffa5a1;
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: #85d9d5;
+  color-scheme: dark;
+  --background: #1a1e1e;
+  --foreground: #e9eeed;
+  --card: #1f2424;
+  --card-foreground: #e9eeed;
+  --popover: #232828;
+  --popover-foreground: #e9eeed;
+  --primary: #5cc5c0;
+  --primary-hover: #7bd4cf;
+  --primary-foreground: #06201f;
+  --secondary: #2c3232;
+  --secondary-foreground: #e9eeed;
+  --muted: #262b2b;
+  --muted-foreground: #a7b0ae;
+  --accent: #262b2b;
+  --accent-foreground: #e9eeed;
+  --destructive: #ff9a90;
+  --warning: #f0b45c;
+  --success: #72cf9d;
+  --border: #353b3b;
+  --input: #475050;
+  --ring: #5cc5c0;
 }
 
 @layer base {
@@ -90,6 +105,20 @@
 
   body {
     @apply bg-background text-foreground;
+  }
+
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  /* A chevron in place of each browser's triangle. A page can still set list-style to none. */
+  summary {
+    list-style-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='11' viewBox='0 0 17 11' fill='none' stroke='%237d8786' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 1.5l4 4-4 4'/%3E%3C/svg%3E");
+  }
+
+  details[open] > summary {
+    list-style-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='11' viewBox='0 0 17 11' fill='none' stroke='%237d8786' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 3.5l4 4 4-4'/%3E%3C/svg%3E");
   }
 }
 

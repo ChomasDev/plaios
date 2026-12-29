@@ -33,7 +33,7 @@ components:
 
 Open `http://127.0.0.1:3210/`. The loopback listener embeds Main's existing page, or redirects for a specific IPv6 destination. `GET /health` checks the listener alone. The listener forwards no API calls. The page uses Main's permissions and runtime. A separate port provides no extra authentication or isolation.
 
-In Main, open the panel and select its settings button. In Build, expand **Porta locale**, choose a port and save. Clear the field and save to remove the listener. If the new listener cannot bind, the host keeps the previous setting. A plugin cannot create or change this listener through its injected services.
+Open the app and select its settings button, or find the component in **Impostazioni**. Expand **Versione, porta e riavvio**, choose a port and save. Clear the field and save to remove the listener. If the new listener cannot bind, the host keeps the previous setting. A plugin cannot create or change this listener through its injected services.
 
 Choose an unused integer from 1 to 65535, distinct from Main's port and other component ports. Test a conflict, an occupied port and removal on reload. Omit `webPort` to keep the view on Main alone. A [passive screen receiver](#output-video) uses its own separate transport.
 

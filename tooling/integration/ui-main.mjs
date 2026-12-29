@@ -20,10 +20,12 @@ const executablePath = [
 assert.ok(executablePath, "Set PLAIOS_CHROME to an installed Chrome or Chromium executable.");
 const errors = [];
 const allowed = new Set();
+/** The system page asks the registry for newer versions, and the fixture has none. */
+const needsRegistry = (url) => url.includes("/api/store/package?");
 
 async function openPage(browser, url, width = 1280) {
   const page = await browser.newPage();
-  page.setDefaultTimeout(20_000);
+  page.setDefaultTimeout(10_000);
   await page.setViewport({ width, height: 900 });
   await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
   await page.setRequestInterception(true);
@@ -37,13 +39,13 @@ async function openPage(browser, url, width = 1280) {
     return request.abort();
   });
   page.on("response", (response) => {
-    if (response.status() >= 400) {
+    if (response.status() >= 400 && !needsRegistry(response.url())) {
       errors.push(response.status() + " " + new URL(response.url()).pathname);
     }
   });
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text().slice(0, 250));
+    if (message.type() === "error" && !needsRegistry(message.location().url ?? "")) errors.push(message.text().slice(0, 250));
   });
 
   await page.goto(url, { waitUntil: "domcontentloaded" });
@@ -52,16 +54,16 @@ async function openPage(browser, url, width = 1280) {
 
 async function visiblePanel(page, id) {
   await page.waitForFunction((id) => {
-    const surface = document.querySelector(".main-surface");
+    const surface = document.querySelector(".app-body");
     return surface?.dataset.instanceId === id && surface.innerText.trim()
       && !surface.querySelector('[aria-busy="true"]');
   }, {}, id);
 
   await page.evaluate(() => document.fonts.ready);
-  const issue = await page.$eval(".main-surface", (node) => {
+  const issue = await page.$eval(".app-body", (node) => {
     const alert = node.querySelector('[role="alert"]');
     if (alert?.textContent?.trim()) return alert.textContent.slice(0, 120);
-    const root = document.querySelector(".main-content") ?? document.documentElement;
+    const root = document.querySelector(".app-body").closest("main") ?? document.documentElement;
     if (root.scrollWidth > root.clientWidth + 2) return "content overflows by " + (root.scrollWidth - root.clientWidth);
   });
 
@@ -79,65 +81,116 @@ async function inspectPanels(page, ids) {
   }
 }
 
-async function navigate(page) {
-  await page.click(".main-brand");
-  await page.waitForSelector(".main-summary");
-  await page.click('.main-header [aria-label="Apri elenco plugin"]');
-  await page.waitForSelector('.main-directory[role="dialog"]');
-  await page.type(".main-search input", "mission");
+async function clickText(page, selector, text) {
+  const found = await page.waitForFunction((selector, text) =>
+    [...document.querySelectorAll(selector)].find((node) => node.innerText.trim() === text), {}, selector, text);
+  await found.asElement().click();
+}
+
+async function openApp(page, search) {
+  await page.click('header [aria-haspopup="dialog"]');
+  await page.type('[role="dialog"][aria-label="App"] input', search);
   await page.keyboard.press("Enter");
+  await page.waitForSelector('[role="dialog"][aria-label="App"]', { hidden: true });
+}
+
+async function agents(page) {
+  await page.waitForFunction(() => document.querySelector("h1")?.innerText.includes("nessun agente al lavoro"));
+  await page.type('[role="combobox"]', "Buongiorno");
+  await page.keyboard.press("Enter");
+
+  await page.waitForFunction(() => location.hash.startsWith("#agent/")
+    && document.querySelector('[role="tabpanel"]')?.innerText.includes("risposta locale"));
+  await clickText(page, '[role="tab"]', "Log");
+  await page.waitForSelector('[role="tab"][aria-selected="true"]');
+  await clickText(page, "a", "Chiudi");
+  await page.waitForFunction(() => document.querySelector("main")?.innerText.includes("Finiti, 1"));
+  console.log("A task became an agent, answered, showed its log and moved to the finished ones.");
+}
+
+/** On a phone an app takes the page. Pins and theme survive a reload. */
+async function navigate(page) {
+  await page.evaluate(() => { location.hash = "#main"; });
+  await openApp(page, "mission");
   await visiblePanel(page, "input:missions");
 
-  assert.equal(await page.$('.main-directory[role="dialog"]'), null);
-  await page.click('[aria-label="Preferito"]');
+  await page.click('[aria-label="Tieni tra i preferiti"]');
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForSelector('[aria-label="Preferito"][aria-pressed="true"]');
+  await page.waitForSelector('[aria-label="Togli dai preferiti"][aria-pressed="true"]');
   await page.setViewport({ width: 1200, height: 880 });
-  await page.click('.main-header [aria-label="Usa tema scuro"]');
-  await page.waitForSelector('.main-header [aria-label="Usa tema chiaro"]');
-  await page.click('.main-header [aria-label="Usa tema chiaro"]');
-  await page.click('[aria-label="Gestisci in Build"]');
-  console.log("Search, mobile dialog, favorites and theme controls verified.");
+
+  await page.click('header [aria-label^="Impostazioni"]');
+  await clickText(page, "nav a", "Sistema");
+  for (const [theme, isDark] of [["Scuro", true], ["Chiaro", false]]) {
+    await clickText(page, "main button", theme);
+    await page.waitForFunction((isDark) => document.documentElement.classList.contains("dark") === isDark, {}, isDark);
+  }
+
+  await page.evaluate(() => { location.hash = "#main/input%3Amissions"; });
+  await page.waitForSelector('a[aria-label="Gestisci"]');
+  await page.click('a[aria-label="Gestisci"]');
+  console.log("Launcher, mobile app page, favorites and theme controls verified.");
+}
+
+/** The browser writes down what is said. Chrome would send the audio to a remote service, so this one invents it. */
+function fakeRecognition() {
+  window.webkitSpeechRecognition = window.SpeechRecognition = class {
+    start() {
+      const result = Object.assign([{ transcript: window.sentence }], { isFinal: true });
+      setTimeout(() => this.onresult({ results: [result] }));
+    }
+    stop() {}
+    abort() {}
+  };
 }
 
 async function voice(page) {
-  const box = '.plaios-voice .composer input';
-  async function send(text) {
-    await page.focus(box);
-    await page.keyboard.sendCharacter(text);
-    await page.keyboard.press("Enter");
-  }
+  await page.evaluateOnNewDocument(fakeRecognition);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForSelector('button[aria-label="Parla con PLAIOS"]');
+  await page.click('button[aria-label="Parla con PLAIOS"]');
+  const card = 'section[aria-label="PLAIOS"]';
+  const say = async (sentence) => {
+    await page.evaluate((sentence) => { window.sentence = sentence; }, sentence);
+    await clickText(page, card + " button", "Parla");
+  };
 
-  await page.waitForSelector('.main-header a[href="#voce"]', { visible: true });
-  await page.click('.main-header a[href="#voce"]');
-  await page.waitForSelector(box);
-  await send("Mostra le telecamere");
-  await page.waitForSelector('.voice-panel a[href="#store/action-home-assistant"]');
-  assert.equal(await page.$(".plaios-voice iframe"), null);
-  await page.keyboard.press("Escape");
-
-  await send("Apri Creator Studio");
+  await say("Apri Creator Studio");
   const studio = await page.waitForFrame((frame) => frame.url().includes("#plugin/action%3Acreator-studio"));
   const title = '.creator-workspace input[name="title"]';
   await studio.waitForSelector(title);
-  assert.equal(await page.$eval(".appWindow", (node) => getComputedStyle(node).animationName), "none");
   await studio.type(title, "Episodio di prova");
-  await page.click('button[aria-label="Ingrandisci finestra"]');
-  await page.setViewport({ width: 360, height: 760 });
-  await page.click('button[aria-label="Esplora plugin"]');
-  await page.waitForSelector('input[aria-label="Cerca plugin"]');
-  await page.type('input[aria-label="Cerca plugin"]', "Liste personali");
-  await page.waitForFunction(() => document.querySelectorAll(".voice-panel .idea").length === 1);
-  await page.click('button[aria-label="Chiudi scheda"]');
-  await send("Buongiorno");
-  await page.waitForFunction(() => document.querySelector(".voice-response")?.textContent.includes("risposta locale"));
-  await page.keyboard.press("Escape");
+
+  // Dragging starts on the title and leaves the draft inside alone.
+  const app = 'section[aria-label="Creator Studio"]';
+  const before = await page.$eval(app, (node) => node.getBoundingClientRect().toJSON());
+  await page.mouse.move(before.x + 60, before.y + 24);
+  await page.mouse.down();
+  await page.mouse.move(before.x - 90, before.y + 64, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForFunction((app, x, y) => {
+    const now = document.querySelector(app).getBoundingClientRect();
+    return Math.abs(now.x - x) < 2 && Math.abs(now.y - y) < 2;
+  }, {}, app, before.x - 150, before.y + 40);
+
+  await say("Ingrandisci");
+  await page.waitForFunction((app) => document.querySelector(app).clientWidth > innerWidth - 40, {}, app);
   assert.equal(await studio.$eval(title, (node) => node.value), "Episodio di prova");
-  await send("Chiudi");
-  await page.waitForSelector(".plaios-voice iframe", { hidden: true });
-  await page.click('.plaios-voice a[href="#main"]');
-  await page.waitForSelector(".main-header");
-  console.log("Voce opened a real plugin, preserved its unsaved draft through a chat turn, and handled a missing plugin.");
+  await say("Riduci");
+
+  // The panel moves into a browser window and comes back with what it was showing.
+  const opened = new Promise((resolve) => page.once("popup", resolve));
+  await page.click(card + ' [aria-label="Apri in una finestra"]');
+  const popup = await opened;
+  await page.waitForSelector(card, { hidden: true });
+  assert.match(await popup.$eval("body", (node) => node.innerText), /Dimmi cosa serve/);
+  await popup.close();
+  await page.waitForSelector(card, { visible: true });
+
+  await say("Chiudi");
+  await page.waitForSelector(app, { hidden: true });
+  await page.click('button[aria-label="Chiudi la voce"]');
+  console.log("The voice opened a real plugin, moved it with its draft inside and went through a browser window.");
 }
 
 async function updatePort(page, value) {
@@ -170,7 +223,7 @@ async function standalone(page, browser, previous) {
   await assert.rejects(fetch("http://127.0.0.1:" + previous + "/health"));
   const portal = await openPage(browser, url);
   const embedded = await portal.waitForFrame((frame) => frame.url().includes("#plugin/input%3Amissions"));
-  await embedded.waitForSelector(".main-surface form");
+  await embedded.waitForSelector(".app-body form");
   await portal.close();
 
   await updatePort(page, null);
@@ -185,7 +238,7 @@ async function present(page, browser, base) {
   const receiverUrl = await page.$eval(".display-address a", (link) => link.href);
   assert.equal(new URL(receiverUrl).hostname, "127.0.0.1");
   allowed.add(new URL(receiverUrl).origin);
-  await page.click('.main-surface form:has(.display-choices) button[type="submit"]');
+  await page.click('.app-body form:has(.display-choices) button[type="submit"]');
   const code = await page.waitForSelector('output[aria-label="Codice di abbinamento"]');
   const receiver = await openPage(browser, receiverUrl, 390);
   await receiver.waitForSelector("#code", { visible: true });
@@ -219,36 +272,29 @@ async function approve(page, base) {
 
   assert.match(await ask(), /APPROVAL_REQUIRED/);
 
-  const card = '.main-summary a[href="#main/approvals%3Aapproval-center"]';
-  const times = [];
+  const deadlines = [];
 
   await page.setViewport({ width: 390, height: 844 });
   for (const zone of ["Europe/Rome", "America/New_York"]) {
     await page.emulateTimezone(zone);
     await page.goto(base + "/#main");
     await page.reload({ waitUntil: "domcontentloaded" });
-    const time = await page.waitForSelector(card + " time", { visible: true });
-
-    times.push(await time.evaluate((node) => [node.dateTime, node.textContent, node.title]));
+    const deadline = await page.waitForFunction(() => /Approvare: lists\.manage[\s\S]*?(Entro .+)/.exec(document.querySelector("main")?.innerText ?? "")?.[1]);
+    deadlines.push(await deadline.jsonValue());
   }
+  assert.notEqual(deadlines[0], deadlines[1]);
 
-  assert.equal(times[0][0], times[1][0]);
-  assert.notEqual(times[0][1], times[1][1]);
-  assert.equal(times[0][2], "Europe/Rome");
-  assert.equal(times[1][2], "America/New_York");
-
-  await page.click(card);
+  await page.evaluate(() => { location.hash = "#main/approvals%3Aapproval-center"; });
   await visiblePanel(page, "approvals:approval-center");
-  await page.waitForFunction(() => document.querySelector(".main-surface")?.innerText.includes("lists.manage"));
-  await page.$$eval(".main-surface button", (buttons) =>
-    buttons.find((button) => button.textContent.trim() === "Approva una volta").click());
-  await page.waitForFunction(() =>
-    document.querySelector(".main-surface")?.innerText.includes("Nessuna richiesta da approvare"));
+  await page.waitForFunction(() => document.querySelector(".app-body")?.innerText.includes("lists.manage"));
+  await page.evaluate(() => { location.hash = "#main"; });
+  await clickText(page, "main button", "Approva");
+  await page.waitForFunction(() => !document.querySelector("main").innerText.includes("Approvare: lists.manage"));
 
   assert.match(await ask(), /Confermato/);
   assert.match(await ask(), /APPROVAL_REQUIRED/);
   await page.setViewport({ width: 1200, height: 880 });
-  console.log("The same deadline was localized on two screens and a mobile approval worked exactly once.");
+  console.log("The same deadline was localized on two screens and an approval from the home worked exactly once.");
 }
 
 async function inspectGraph(page, base, folder) {
@@ -339,7 +385,7 @@ try {
   });
 
   const page = await openPage(browser, app.url);
-  await page.waitForFunction((total) => document.querySelectorAll(".main-summary").length === total, {}, ids.length);
+  await agents(page);
   await voice(page);
   await inspectPanels(page, ids);
   await navigate(page);

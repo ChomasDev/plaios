@@ -6,10 +6,10 @@
 
 Dopo `pnpm install --frozen-lockfile` e `pnpm build`, esegui `pnpm demo:main` dalla radice. Apri l’indirizzo stampato nel terminale. La demo usa un modello deterministico, dati inventati e un database temporaneo. Non usa i tuoi account. Con `pnpm demo:main --check` completa anche l’approvazione sul profilo di prova, verifica il risultato e si chiude.
 
-1. In **Liste personali** ci sono tre cose da comprare. In Chat prova “Mostra la lista Spesa” e “Che ore sono?”.
+1. Nella pagina iniziale scrivi “Organizza un viaggio a Lisbona”: vedi l’agente e i suoi tre subagenti al lavoro. In **Liste personali** ci sono tre cose da comprare. In Chat prova “Mostra la lista Spesa” e “Che ore sono?”.
 2. In **Mission Control** il primo controllo ha trovato i tre elementi. Il secondo aspetta il permesso di leggere il budget.
 3. In **Approvazioni** verifica l’operazione `agent-budget.read` e approvala una volta. La missione ritenta quel passo e controlla che il limite sia 5 USD. In **Notifiche Demo** trovi l’esito. Se neghi l’operazione il controllo non viene eseguito.
-4. In **Canvas** ispeziona il suggerimento del momento. In **Main** apri il briefing, filtra i plugin e salva i preferiti. Da un pannello usa l’ingranaggio per la configurazione nell’installazione completa. La demo limita le azioni disponibili.
+4. In **Canvas** ispeziona il suggerimento del momento. Con **App**, in alto, apri il riepilogo giornaliero in una finestra e trascinala dove vuoi. Dalla pagina di un’app le icone in alto portano ai preferiti e alle impostazioni. La demo limita le azioni disponibili.
 5. Con Ctrl+C chiudi la demo. I suoi record vengono rimossi. Per conservare i tuoi dati crea un [profilo separato](how-to-run.md#local-profile).
 
 ## Le sei parti dell’agente
@@ -42,10 +42,13 @@ Un’approvazione concede un permesso. In una conversazione ripeti la richiesta 
 
 ## Una home e più pannelli
 
-- `/#main` raccoglie le schede disponibili. I plugin che forniscono solo una pagina restano raggiungibili dalla barra laterale. Un riepilogo lento o guasto non blocca gli altri. `GET /api/main` usa l’italiano, `?locale=en` la lingua di base.
+- `/#main` mostra gli agenti al lavoro con i loro subagenti, le cose da fare e le novità. In basso scrivi un compito: i suggerimenti compaiono mentre scrivi, Tab li accetta. Apri un agente per vederne attività e log, o per fermarlo.
+- **App** (⌘K) elenca i plugin. Ognuno si apre in una finestra che puoi spostare, ridimensionare o portare fuori dal browser con **Apri in una finestra**. Lo stesso vale per i subagenti in chat e per la voce, che continua a parlare anche fuori dalla pagina.
+- Il pulsante in basso a destra apre la voce. Con [Voce dal vivo](../packages/voice-live/README.md) è una conversazione, e può aprire le app accanto a sé.
+- Un componente lento o guasto non blocca gli altri. `GET /api/main` usa l’italiano, `?locale=en` la lingua di base.
 - Gli orari di approvazioni, eventi e contatti usano il fuso del dispositivo. Per le nuove schede usa il [campo temporale del riepilogo](../developer-guide/guide/25-main-directory.md) con un istante preciso e un testo di riserva.
-- `/#main/input%3Amissions` apre il pannello nel contesto di Main. `/#plugin/input%3Amissions` offre una pagina dedicata. L’identificatore è sempre l’`instanceId` codificato per l’URL.
-- **Ingranaggio → Build → Porta locale** attiva un collegamento dedicato. L’esempio assegna 3210 alle missioni. Svuota il campo per disattivarlo. Una porta occupata non sostituisce la configurazione valida. Il listener di loopback ospita un frame o reindirizza a Main. `/health` controlla il listener. Le API rimangono su Main. Il servizio di ricezione schermi è separato.
+- `/#main/input%3Amissions` apre la pagina dentro PLAIOS. `/#plugin/input%3Amissions` offre una pagina dedicata. L’identificatore è sempre l’`instanceId` codificato per l’URL.
+- **Impostazioni → Componenti →** un componente **→ Versione, porta e riavvio** attiva un collegamento dedicato. L’esempio assegna 3210 alle missioni. Svuota il campo per disattivarlo. Una porta occupata non sostituisce la configurazione valida. Il listener di loopback ospita un frame o reindirizza a Main. `/health` controlla il listener. Le API rimangono su Main. Il servizio di ricezione schermi è separato.
 - `/#canvas` conserva suggerimenti e viste cercati in quel momento. `/#chat` apre la conversazione. Le schede Main non inizializzano i bridge di amministrazione degli altri plugin.
 
 ## Scegliere lo schermo dal canale di ingresso

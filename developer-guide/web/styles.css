@@ -2,3 +2,7 @@
 @import "./guide.css";
 
 @source ".";
+
+/* The same margins as MicrofrontendFrame. The landing page brings its own. */
+.dg-page { padding: 1.25rem; }
+@media (min-width: 48rem) { .dg-page { padding: 2rem; } }

@@ -31,6 +31,8 @@ export interface ComponentInstance {
   kind: InterfaceKind;
   id: string;
   packageId?: string;
+  /** The package's name for people, from its manifest. */
+  title?: string;
   version?: string;
   config: Record<string, unknown>;
   fields?: readonly ConfigField[];
@@ -64,3 +66,42 @@ export interface OpenUIComponentSpec {
 export interface OpenUIComponentModule<TData = unknown, TArgs = Record<string, unknown>> extends OpenUIComponentSpec {
   component: ComponentType<MicrofrontendProps<TData> & { args: TArgs; onOpen?(instanceId: string): void }>;
 }
+
+export interface CallLine {
+  role: "user" | "assistant" | "tool";
+  text: string;
+}
+
+export interface CallState {
+  status: "connecting" | "live" | "ended";
+  /** What was said, oldest first. The last line can still be growing. */
+  lines: readonly CallLine[];
+  error?: string;
+}
+
+/** What a call can do on the page it was started from. Each function tells whether it worked. */
+export interface CallScreen {
+  /** Titles of the apps the page can show. */
+  apps: readonly string[];
+  /** `about` narrows what the app shows, for example one camera. */
+  open(app: string, about?: string): boolean;
+  close(app: string): boolean;
+}
+
+export interface LiveCall {
+  mute(isMuted: boolean): void;
+  end(): void;
+  /** How loud each side is right now, from 0 to 1. */
+  levels: { readonly user: number; readonly assistant: number };
+}
+
+/**
+ * A live conversation, from a package's `startCall` export. The host draws it in a window that
+ * stays open while the owner moves around, so the package only runs it.
+ */
+export type StartCall<TData = unknown> = (options: {
+  component: ComponentInstance;
+  data: TData;
+  screen: CallScreen;
+  onChange(state: CallState): void;
+}) => LiveCall;

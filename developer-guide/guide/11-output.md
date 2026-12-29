@@ -20,7 +20,16 @@ export interface OutputInterface extends OutputTarget {
   open?(): Promise<void>;
   close?(): Promise<void>;
   readonly instructions?: string;
+  notifyActivity?(link: ActivityLink): Promise<void>;
   write(content: OutputContent): Promise<void>;
+}
+
+export interface ActivityLink {
+  readonly url: string;
+  readonly inputMessageId: string;
+  readonly userId: string;
+  readonly sessionId?: string;
+  readonly agentCount: number;
 }
 ```
 
@@ -54,6 +63,7 @@ Use a private local terminal for this example. In a network adapter, bind the de
 
 - `description` explains when the router should choose the channel. A destination must exist and be appropriate for this caller. Never silently send private data to another channel when the intended destination is unavailable.
 - The host adds the selected channel to `metadata.deliveryOutputChannel` and its formatting guidance to `metadata.instructions`. Keep chat cards out of plain-text outputs. Telegram can split one answer into several bubbles while preserving one history turn.
+- `notifyActivity` is an optional silent shortcut to the live work of the conversation that started it. The host issues the link. Send it only to `userId` in that same conversation, and never take a destination from a model.
 - `companion: true` marks a separate visual aid. Keep it out of primary and additional text destinations. [Output Video](#output-video) implements `DisplayOutput` and exposes `video.present`. Its ordinary `write` rejects delivery.
 
 Test a plain string, a multi-chunk stream, a failed write, a wrong recipient, duplicate delivery and clean shutdown. For combined transports, verify input and output share the right session after reload.

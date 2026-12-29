@@ -22,14 +22,22 @@ const owner = "qa-owner";
 class DemoModel extends LocalModel {
   async ask(state, questions, options) {
     const answers = await super.ask(state, questions);
+    if (/viaggio/i.test(state.text) && "cap:plaios.subagents" in answers) {
+      answers["cap:plaios.subagents"] = { type: "noul", noul: 1 };
+    }
     options?.onUsage?.({ model: this.model, calls: 1, inputTokens: 212, outputTokens: 9, estimated: true });
 
     return answers;
   }
 
-  async processWithFunctions(_input, tools, options) {
+  async processWithFunctions(input, tools, options) {
+    const prompt = typeof input === "string" ? input : input.text;
+    const team = tools.find(({ name }) => name === "run_subagents");
+    if (team && /viaggio/i.test(prompt)) return this.planTrip(team, options);
+    if (prompt.includes("Compito DEMO")) return this.pretend(prompt, options);
+
     const tool = tools.find(({ name }) => name === "manage_lists");
-    let text = "DEMO locale · Prova a scrivere “Mostra la lista Spesa”. Posso solo leggerla.";
+    let text = "DEMO locale · Prova a scrivere “Mostra la lista Spesa” o “Organizza un viaggio a Lisbona”.";
 
     if (tool) {
       const result = await tool.execute({
@@ -43,6 +51,36 @@ class DemoModel extends LocalModel {
     options?.onUsage?.({ model: this.model, calls: 1, inputTokens: 1847, outputTokens: 314, estimated: true });
 
     return { type: "text", text };
+  }
+
+  /** Real sub-agents with invented work, long enough to watch them on the home. */
+  async planTrip(team, options) {
+    await this.think("Divido il viaggio in parti che possono andare avanti insieme.", options);
+    await team.execute({
+      tasks: [
+        { title: "Voli per Lisbona", task: "Compito DEMO: cerca i voli da Venezia a Lisbona." },
+        { title: "Hotel in centro", task: "Compito DEMO: trova tre hotel in centro." },
+        { title: "Meteo di marzo", task: "Compito DEMO: controlla il meteo medio di marzo." },
+      ],
+    }, { callId: crypto.randomUUID() });
+
+    return { type: "text", text: "DEMO · Tre subagenti hanno finito. Non ho cercato né prenotato niente." };
+  }
+
+  async pretend(prompt, options) {
+    await this.think("Leggo il compito e scelgo da dove partire. Poi confronto le fonti e tengo solo quello che serve.", options);
+
+    return { type: "text", text: "DEMO · Finito: " + prompt.slice(-60) };
+  }
+
+  async think(text, options) {
+    // The fixture serializes this class into a plugin of its own, without this file's imports.
+    const { setTimeout: wait } = await import("node:timers/promises");
+
+    for (const word of text.split(" ")) {
+      options?.onReasoning?.(word + " ");
+      await wait(150, undefined, { signal: options?.signal });
+    }
   }
 }
 
@@ -124,6 +162,7 @@ const actions = new Map([
   [budget, ["queries.usage", "actions.save"]],
   [crm, ["actions.refresh", "actions.apply"]],
   [briefing, ["actions.refresh", "actions.generate"]],
+  [lists, ["actions.refresh", "actions.edit"]],
   [cron, ["actions.refresh"]],
   [predictor, ["actions.refresh", "actions.dismiss"]],
 ]);
@@ -134,12 +173,13 @@ function allowRequest({ method, url }) {
   if (method === "GET") {
     return [
       "/api/health", "/api/runtime", "/api/main", "/api/canvas", "/api/telemetry",
-      "/api/conversations", "/api/conversations/item", "/api/chat/turn",
+      "/api/conversations", "/api/conversations/item", "/api/conversations/questions", "/api/chat/turn",
+      "/api/home", "/api/agents", "/api/agents/item",
     ].includes(pathname) || /^\/api\/components\/[^/]+\/(data|descriptor)$/.test(pathname);
   }
 
   return method === "POST" && (
-    ["/api/chat", "/api/conversations/visit", "/api/canvas/dismiss"].includes(pathname) ||
+    ["/api/chat", "/api/conversations/visit", "/api/canvas/dismiss", "/api/home/settle", "/api/agents/stop"].includes(pathname) ||
     /^\/api\/components\/[^/]+\/action$/.test(pathname)
   );
 }
@@ -296,6 +336,8 @@ async function populate(api) {
 }
 
 async function verify(api, mission) {
+  const trip = api.request("/api/chat", { text: "Organizza un viaggio a Lisbona", sessionId: "demo-trip" })
+    .then((response) => response.text());
   const cards = await api.json("/api/main");
   const summary = (id) => cards.find(({ instanceId }) => instanceId === id).summary;
   assert.equal(summary(missions).status, "attention");
@@ -303,8 +345,12 @@ async function verify(api, mission) {
   assert.deepEqual(summary(lists).metrics.map(({ value }) => value), [2, 5, 1]);
   assert.doesNotMatch(JSON.stringify(summary(lists)), /Limoni|Latte|Caffè|terrazza/);
   const personal = await api.panel(lists);
-  assert.equal(personal.actions, undefined);
   assert.deepEqual(personal.lists.find(({ listName }) => listName === "Spesa").completed, ["Latte"]);
+  const home = await api.json("/api/home");
+  const bread = home.find(({ title }) => title === "Pane");
+  assert.equal(home.filter(({ kind }) => kind === "todo").length, 7);
+  assert.deepEqual(await api.json("/api/home/settle", { instanceId: bread.instanceId, id: bread.id }), { settled: true });
+  assert.ok(!(await api.json("/api/home")).some(({ id }) => id === bread.id));
   assert.ok((await api.panel(budget)).dashboard.report.totals.estimatedCostUsd > 0);
   assert.equal((await api.request("/api/store")).status, 403);
   for (const [id, path] of [["input:research-watch", "actions.refresh"], [cron, "actions.resume"]]) {
@@ -324,6 +370,10 @@ async function verify(api, mission) {
   assert.equal(messages.length, 2);
   assert.match(messages[0], /2\/2/);
   assert.deepEqual((await api.panel(approvals)).pending, []);
+
+  assert.match(await trip, /Tre subagenti hanno finito/);
+  const { runs } = await api.json("/api/agents");
+  assert.deepEqual(runs.find(({ sessionId }) => sessionId === "demo-trip").agents.map(({ status }) => status), ["done", "done", "done"]);
 }
 
 async function run(check) {

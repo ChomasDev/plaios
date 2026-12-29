@@ -129,6 +129,13 @@ export type {
   MainSummary,
 } from "./main/main-contributor.js";
 export type {
+  HomeAnswer,
+  HomeContext,
+  HomeContributor,
+  HomeEntry,
+  HomeItem,
+} from "./home/home-contributor.js";
+export type {
   ApprovalDecision,
   ApprovalGate,
   ApprovalRequest,

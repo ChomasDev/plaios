@@ -32,12 +32,6 @@ const rootFiles = new Set([
   "package.json", "agent-os.package.yaml", "README.md", "LICENSE", "LICENSE.md",
   "ADMIN-ACCESS.md", "COMPATIBILITY.md", "PROTOCOL.md", "components.json", "openui-spec.json",
 ]);
-const voiceAssets = new Set([
-  "web/src/features/voice/orb/manrope.woff2",
-  "web/src/features/voice/orb/outfit.woff2",
-  "web/src/features/voice/orb/orb.webp",
-  "web/src/features/voice/orb/OFL.txt",
-]);
 
 export function allowedFile(name, file) {
   if (file.split("/").some((part) => !part || excluded.test(part))) return false;
@@ -51,8 +45,6 @@ export function allowedFile(name, file) {
   if (file === "bin/plaios.mjs") return name === "@plaios/package-manager";
 
   if (name === "@plaios/app-dynamic" && ["PLUGIN-BOUNDARY.md", "PLUGIN-PORTS.md"].includes(file)) return true;
-
-  if (name === "@plaios/app-dynamic" && voiceAssets.has(file)) return true;
 
   if (file.startsWith(vendor)) return name === vendorName && vendorFiles.has(file);
 

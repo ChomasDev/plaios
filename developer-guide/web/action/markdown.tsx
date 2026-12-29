@@ -83,7 +83,7 @@ function CodeBlock({ language, title, code }: { language?: string; title?: strin
   </figure>;
 }
 
-/** `> **Tip** text` becomes a tinted box with "Tip" as its label. */
+/** `> **Tip** text` becomes a paragraph with "Tip" as its label. */
 function Callout({ text }: { text: string }) {
   const label = /^\*\*([^*]+)\*\*\s*/.exec(text);
   const tone = label?.[1]?.toLowerCase() ?? "note";

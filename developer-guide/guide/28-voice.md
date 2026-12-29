@@ -25,6 +25,18 @@ Only the host's identified `ownerId` enables personal tools and memory. Without 
 
 Choose the display origin before the call. A fixed `VOICE_LIVE_DEVICE` takes precedence over the browser selection. Match `VOICE_LIVE_ROOM` if set. The phone can display a card for `iphone`, `rayban-meta` or `even-g2`. Select Bluetooth audio separately. Keep the receiver visible and the phone unlocked. The plugin cannot pair glasses, draw on their lenses or wake a suspended receiver.
 
+### Let the host hold the call
+
+The button in the corner of PLAIOS keeps a call open while the owner uses other pages. Its window can be moved, or taken out of the browser tab. A voice input offers this by exporting `startCall` from its web module, next to the default page. The host draws the window. The package runs the call.
+
+```ts web/index.tsx
+export const startCall: StartCall<Bridge> = ({ data, screen, onChange }) => new Call(data, { screen, onChange });
+```
+
+`StartCall`, `CallState`, `CallScreen` and `LiveCall` come from `@plaios/microfrontend`. Call `onChange` with `connecting`, `live` or `ended`, the lines said so far and an error to read. Return `mute`, `end` and `levels`, from 0 to 1, which the host reads many times a second. Set `configured: true` in `microfrontendData` once a call can start. Until then the host uses the browser's own dictation.
+
+`screen.apps` lists the titles of the apps that can open next to the call. `screen.open(app, about)` and `screen.close(app)` return `false` for an unknown title. Live Voice gives the model one tool, `plaios_window`, limited to those titles. It shows a page and never changes data.
+
 ## Echo in a shared room
 
 Set `VOICE_ECHO_HOST`. The Wyoming port defaults to 16700. Configure `PROTO=wyoming` and `ARGS="-D"` in the device's `hassmic.conf`. The input manages the audio session and delegates through its own catalog view. The optional paired output speaks announcements in the current conversation or separately. Anyone nearby can hear the speaker. Never assume a private destination.
