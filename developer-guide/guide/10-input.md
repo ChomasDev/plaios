@@ -75,3 +75,5 @@ The [WhatsApp example](#plugins) has an input, an output and a separately enable
 Key deduplication and pending replies by conversation and message. Invalidate previous callbacks and timers when stopping or reconnecting. Never re-send a message with an uncertain outcome. A paired output replies to the active chat. Enabling the action permits an owner request to send to a different recipient, subject to the gate. Disabling the action removes the tool from discovery. Test this without a real socket.
 
 WhatsApp defaults to guests off. If guests are enabled, give them a distinct session and only verified public, idempotent search capabilities from the [catalog](#discovery). An absent catalog, unknown permission or approval policy must leave the tool unavailable. Neither a phone number in the text nor a model argument establishes ownership.
+
+> **Careful** Guest safety rests on the model having no tools of its own. A System 2 with built-in tools (Codex, even in its read-only sandbox, can read files) can still be talked into using them. Use a model without built-in tools for inputs that accept guests.
