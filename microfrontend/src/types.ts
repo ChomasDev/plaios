@@ -86,6 +86,13 @@ export interface CallScreen {
   /** `about` narrows what the app shows, for example one camera. */
   open(app: string, about?: string): boolean;
   close(app: string): boolean;
+  /** Agents run on the page, so they go on when the call ends. Absent when the page has none. */
+  agents?: {
+    /** `task` is all the agent knows about what was said. */
+    start(task: string): boolean;
+    /** Opens the last one started here, or the latest of all. */
+    show(): boolean;
+  };
 }
 
 export interface LiveCall {

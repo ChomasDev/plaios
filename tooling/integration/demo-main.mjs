@@ -140,7 +140,7 @@ async function installOfflineInput(fixture, name, config, seed) {
   await writeFile(join(folder, "demo.js"), `
     import cron from "node-cron";
     import { ${className} as Adapter } from "${entry}";
-    const scheduler = { validate: cron.validate, schedule: () => ({ destroy() {} }) };
+    const scheduler = { validate: cron.validate, schedule: () => ({ destroy() {}, getNextRun: () => new Date(Date.now() + 3_600_000) }) };
     const seed = ${seed.toString()};
 
     export class ${className} extends Adapter {
@@ -174,7 +174,7 @@ function allowRequest({ method, url }) {
     return [
       "/api/health", "/api/runtime", "/api/main", "/api/canvas", "/api/telemetry",
       "/api/conversations", "/api/conversations/item", "/api/conversations/questions", "/api/chat/turn",
-      "/api/home", "/api/agents", "/api/agents/item",
+      "/api/home", "/api/home/overview", "/api/agents", "/api/agents/item",
     ].includes(pathname) || /^\/api\/components\/[^/]+\/(data|descriptor)$/.test(pathname);
   }
 

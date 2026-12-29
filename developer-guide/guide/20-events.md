@@ -84,6 +84,6 @@ This example configures the producer as `input:research`. Use the actual instanc
 
 ## Accounting for multiple models
 
-The host's `turn.completed` carries one turn total and optional `data.modelUsage` rows of type `TurnModelUsage`. A row has `model`, `calls`, optional `inputTokens` and `outputTokens`, `estimated` and `incomplete`. The top-level counts already include the rows. A local reply costs no model call. Several model IDs produce the aggregate label `multiple`. The host retains at most 32 named models before grouping overflow under `unknown`.
+The host's `turn.completed` carries one turn total and optional `data.modelUsage` rows of type `TurnModelUsage`. A row has `model`, `calls`, optional `inputTokens`, `outputTokens` and `costUsd`, `estimated` and `incomplete`. `costUsd` is absent when any call of that model came without a price. The top-level counts already include the rows. A local reply costs no model call. Several model IDs produce the aggregate label `multiple`. The host retains at most 32 named models before grouping overflow under `unknown`.
 
 Agent Budget prices each recognized model with its own configured rates. Zero tokens is valid. Missing counts remain unknown even if another call in the same row reported tokens. When a System 1 judgment omits counters or one model has no rate, the dashboard retains known counts but excludes the incomplete turn from total cost. Report this coverage with the estimate. Never invent zero prices, infer a price from a model tier or add the per-model rows to turn totals.

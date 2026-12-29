@@ -1,6 +1,6 @@
 {
   "name": "@plaios/microfrontend",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Shared contracts and shadcn-based UI for PLAIOS microfrontends",
   "private": false,
   "type": "module",

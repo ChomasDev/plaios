@@ -134,6 +134,8 @@ export type {
   HomeContributor,
   HomeEntry,
   HomeItem,
+  HomeOverview,
+  HomeOverviewEntry,
 } from "./home/home-contributor.js";
 export type {
   ApprovalDecision,

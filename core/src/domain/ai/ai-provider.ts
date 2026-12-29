@@ -14,6 +14,8 @@ export interface ModelUsage {
   model: string;
   inputTokens?: number;
   outputTokens?: number;
+  /** What the provider says these tokens cost at list price, cache discounts included. Omit it when unknown. */
+  costUsd?: number;
   estimated: boolean;
   calls: number;
 }

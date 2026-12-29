@@ -21,6 +21,7 @@ export interface ModelUsage {
   model: string;
   inputTokens?: number;
   outputTokens?: number;
+  costUsd?: number;
   estimated: boolean;
   calls: number;
 }
@@ -63,4 +64,4 @@ Report additive `onUsage` samples once, including final streamed usage. Mark est
 
 ## Counting a routing judgment
 
-`SystemAskOptions` accepts `onUsage?: (usage: ModelUsage) => void`. Report the actual model returned by the provider, calls, known token counts and the estimated flag. A typed question forwarded through `askWithFunctionCall` carries the same callback. The host counts it once even when the caller supplied a reporter. Jev reports the token usage returned by its SDK. Missing counters or a provider without a report keep the turn incomplete. Inspect the [event rows](#events) when a mixed turn cannot be priced.
+`SystemAskOptions` accepts `onUsage?: (usage: ModelUsage) => void`. Report the actual model returned by the provider, calls, known token counts and the estimated flag. Add `costUsd` only when the provider itself prices the call, with its cache discounts. A price worked out from the token counts would be wrong when most of them are cached. A typed question forwarded through `askWithFunctionCall` carries the same callback. The host counts it once even when the caller supplied a reporter. Jev reports the token usage returned by its SDK. Missing counters or a provider without a report keep the turn incomplete. Inspect the [event rows](#events) when a mixed turn cannot be priced.

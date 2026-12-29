@@ -96,16 +96,30 @@ async function openApp(page, search) {
 
 async function agents(page) {
   await page.waitForFunction(() => document.querySelector("h1")?.innerText.includes("nessun agente al lavoro"));
-  await page.type('[role="combobox"]', "Buongiorno");
+  await page.type('[role="combobox"]', "Buongiorno, " + "questa richiesta occupa molte righe ".repeat(60));
   await page.keyboard.press("Enter");
 
   await page.waitForFunction(() => location.hash.startsWith("#agent/")
     && document.querySelector('[role="tabpanel"]')?.innerText.includes("risposta locale"));
+  await clickText(page, "main button", "Mostra tutto");
+  await page.setViewport({ width: 1280, height: 420 });
+  await page.waitForFunction(() => {
+    let node = document.querySelector('[role="tabpanel"]');
+    while (node && !/auto|scroll/.test(getComputedStyle(node).overflowY)) node = node.parentElement;
+    return node && node.scrollHeight > node.clientHeight + 40 && node.getBoundingClientRect().bottom <= innerHeight;
+  });
+  await page.setViewport({ width: 1280, height: 900 });
   await clickText(page, '[role="tab"]', "Log");
   await page.waitForSelector('[role="tab"][aria-selected="true"]');
   await clickText(page, "a", "Chiudi");
-  await page.waitForFunction(() => document.querySelector("main")?.innerText.includes("Finiti, 1"));
-  console.log("A task became an agent, answered, showed its log and moved to the finished ones.");
+  await clickText(page, "main summary", "Finiti, 1");
+  await page.waitForFunction(() => {
+    const row = document.querySelector('main details[open] a[href^="#agent/"]')?.getBoundingClientRect();
+    const todo = [...document.querySelectorAll("main h2")].find((node) => node.innerText === "Da fare")?.getBoundingClientRect();
+    return row && todo && row.right <= todo.left;
+  });
+  await page.waitForFunction(() => [...document.querySelectorAll("main h2")].some((node) => /^(Costi|Consumi)$/.test(node.innerText)));
+  console.log("A long task became an agent, scrolled, showed its log and stayed in its column with the costs below.");
 }
 
 /** On a phone an app takes the page. Pins and theme survive a reload. */

@@ -62,11 +62,28 @@ export interface HomeItem {
   choices?: readonly { id: string; label: string; prompt?: string }[];
   prompt?: string;
   url?: string;
+  page?: string;
+}
+
+export interface HomeOverview {
+  title: string;
+  value?: string;
+  detail?: string;
+  trend?: readonly { label: string; value: number; text: string }[];
+  items?: readonly {
+    id: string;
+    title: string;
+    detail?: string;
+    status?: "ok" | "attention" | "idle";
+    at?: string;
+    url?: string;
+  }[];
 }
 
 export interface HomeContributor {
   homeItems(context: HomeContext): Promise<readonly HomeItem[]>;
   settleHomeItem?(context: HomeContext, id: string, choice?: string): Promise<boolean>;
+  homeOverview?(context: HomeContext): Promise<HomeOverview | undefined>;
 }
 ```
 
@@ -74,6 +91,9 @@ export interface HomeContributor {
 - `news` is worth knowing. The host remembers what the owner has seen by item id, so a new fact needs a new id.
 - `scheduled` will happen by itself, at `at`.
 - `prompt` offers to hand the item to an agent. It enters the chat only when the owner chooses it.
+- `page` is a query for the component's own page, such as `edit=42`. The home opens that page in a window with the query in its address. Encode the value and read it from `location.hash`.
+
+`homeOverview` is for one thing worth a look when nothing is happening, such as spending or builds. Give a `title`, one `value` in words, and either a `trend` of up to 60 points or up to 20 `items`. The home draws them without a frame. Each point needs a `text` that says it in full. Resolve to `undefined` when there is nothing to say yet.
 
 Items name private things. Return an empty list for any other user, and check the owner again in `settleHomeItem`. Keep an id free of the item's text, because it can reach a log. Give `at` a UTC offset and `url` an HTTPS address.
 

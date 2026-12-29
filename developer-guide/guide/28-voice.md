@@ -37,6 +37,8 @@ export const startCall: StartCall<Bridge> = ({ data, screen, onChange }) => new 
 
 `screen.apps` lists the titles of the apps that can open next to the call. `screen.open(app, about)` and `screen.close(app)` return `false` for an unknown title. Live Voice gives the model one tool, `plaios_window`, limited to those titles. It shows a page and never changes data.
 
+`screen.agents` is present when the page can run agents. `start(task)` opens one with that task and nothing else from the call, so the task must stand on its own. `show()` opens the latest one and returns `false` when there is none. The agent goes on after the call. A request that runs inside the call should stop when the owner speaks again.
+
 ## Echo in a shared room
 
 Set `VOICE_ECHO_HOST`. The Wyoming port defaults to 16700. Configure `PROTO=wyoming` and `ARGS="-D"` in the device's `hassmic.conf`. The input manages the audio session and delegates through its own catalog view. The optional paired output speaks announcements in the current conversation or separately. Anyone nearby can hear the speaker. Never assume a private destination.
