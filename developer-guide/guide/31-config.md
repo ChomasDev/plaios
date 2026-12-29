@@ -2,54 +2,39 @@
 id: config
 part: Superpowers
 title: Configuration and secrets
-tagline: Declare a field once. Get a settings form, an env fallback and a default for free.
+tagline: Resolve configuration once, validate it at the boundary and keep private values off every surface.
 ---
-Every `config` entry in your manifest becomes three things at once: a field on your component page, a value in your constructor options, and a line in the docs the agent can read.
+Each interface declares its own fields. A field names a constructor option, its type, optional environment fallback, default, requirement and description.
 
-```yaml agent-os.package.yaml
-    config:
-      - key: baseUrl
-        env: HOME_ASSISTANT_URL
-        type: string
-        required: true
-        description: Home Assistant origin, e.g. http://homeassistant.local:8123
-      - key: token
-        env: HOME_ASSISTANT_TOKEN
-        type: secret
-        required: true
-        description: Long-lived access token
-      - key: timeoutMs
-        type: number
-        default: 10000
-        description: Request timeout in milliseconds
+```yaml agent-os.package.yaml interface excerpt
+config:
+  - key: apiKey
+    env: WEATHER_API_KEY
+    type: secret
+    required: true
+    description: Forecast provider credential
+  - key: timeoutMs
+    type: number
+    default: 10000
+    description: Request timeout in milliseconds
+  - key: includeWind
+    type: boolean
+    default: false
 ```
 
-## Field shape
+## Resolve and validate
 
-| Property | Meaning |
-|---|---|
-| `key` | the option name your constructor receives |
-| `type` | `string`, `number`, `boolean` or `secret` |
-| `env` | environment variable to fall back on |
-| `default` | used when nothing else is set; written into `plaios.yaml` on install |
-| `required` | `true` means the component will not start without a value |
-| `description` | shown under the field, and to the agent |
+1. The host starts with a copy of the component's `config` in `plaios.yaml`.
+2. For a field that is undefined or an empty string, it checks the declared `env` key through the environment provider. An installed provider is authoritative. With no provider the host reads that declared key from its process. A fallback can resolve a field even without a direct `env` service.
+3. For an unresolved value, use the field's `default`. An unresolved required field prevents activation. An explicit saved value, including a default already written by setup, takes precedence.
+4. The host coerces a declared `number` to a finite number. A `boolean` accepts booleans and the strings `"true"`, `"false"`, `"1"` and `"0"`. Validate the application's own ranges, lengths, URLs, enums, path ownership and secret formats in the constructor.
 
-## How a value is resolved
+Use `string`, `number`, `boolean` or `secret`. Configuration data is still untrusted. Avoid copying arbitrary config keys onto the instance. The host reserves service and identity names, including `cwd`, `ownerId`, `providers`, `env`, `memory`, `database`, `events`, `approvals`, `main`, `discovery`, `capabilityDiscovery`, `system1`, `system2`, `economyModel`, `contextProviders`, `signal`, `assets`, `assetJobs`, `artifacts`, `dataDirectory` and `assetNamespace`. Prototype keys are forbidden. Only the operator can grant [a collection](#assets) at the top level of the component.
 
-For each field, in this order:
+## Handle secrets
 
-1. the value saved on the component page (in `plaios.yaml`)
-2. the environment variable named by `env`, read through the environment component, then `process.env`
-3. `default`
-4. still empty and `required: true`: the component does not start, and Build shows *Missing required config "token" (HOME_ASSISTANT_TOKEN)*
-
-Then `number` values go through `Number()` and `boolean` values accept `true`/`false`/`"1"`/`"0"`. Anything else is rejected.
-
-## Secrets stay secret
-
-- Put secrets in `.env` and reference them with `env:`. The page then shows `$HOME_ASSISTANT_TOKEN` instead of a value.
-- `read_capability_docs` shows a `secret` field only as *set* or *not set*, never the value.
-- Saving the page rewrites the whole config object and reloads the runtime, so your constructor always sees a consistent set.
-
-> **Careful** A value typed on the page is stored as entered and overrides the coerced one. So a `number` saved as `"10"` reaches you as a string. Coerce defensively: `Math.trunc(Number(options.timeoutMs ?? 10_000))`.
+- Keep credentials in the trusted environment or secret provider. Reference only the variable name in the manifest. Declare [environmentKeys](#env) for any additional exact names needed through a declared environment service. Never ask for host admin credentials.
+- `type: secret` makes `read_capability_docs` show only whether the field is set. It cannot encrypt a value saved in a file. Avoid pasting secrets into page config, defaults, fixtures or examples.
+- Keep secrets out of URLs, logs, error text, chat, Main, event payloads, bridge results and packed files. A feature-specific client should hold its own credentials.
+- A [page](#pages) passes the visible settings through `onSaveConfig`. The host strips private fields from the response, including private values nested in objects and lists. The editor keeps a secret blank. An omitted or empty private field preserves the stored value. A nonempty replacement updates it. To remove an existing credential, remove it from its actual source, including YAML overrides, and reload.
+- Validate before saving. Test a missing secret, a malformed configuration, an edit to an unrelated setting and a failed reload. Check the bridge, public snapshot, tool documentation and summaries for accidental disclosure.

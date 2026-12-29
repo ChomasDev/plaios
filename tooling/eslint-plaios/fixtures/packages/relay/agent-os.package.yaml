@@ -1,0 +1,22 @@
+schemaVersion: 1
+id: relay
+name: Test relay
+version: 1.0.0
+interfaces:
+  - { id: relay.input, kind: input, className: PublicRelay, export: Unrelated, optional: [discovery] }
+  - { id: relay.output, kind: output, className: PublicRelay, required: [input] }
+  - { id: relay.env, kind: env, className: Source }
+  - { id: relay.events, kind: events, export: Events }
+  - { id: relay.approvals, kind: approvals, className: Gate }
+  - { id: relay.discovery, kind: discovery, className: Directory }
+  - { id: relay.action, kind: action, className: Task, optional: [discovery] }
+  - id: relay.context
+    kind: context
+    entry: ./roles/context
+    export: default
+    required: [database]
+    optional: [events, discovery, env]
+    environmentKeys: [LOCAL_LABEL]
+    config:
+      - { key: name, env: LOCAL_NAME }
+      - { key: model }

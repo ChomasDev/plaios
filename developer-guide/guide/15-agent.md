@@ -2,12 +2,10 @@
 id: agent
 part: The components
 title: The agent loop
-tagline: Where the model meets the tools, step after step.
+tagline: Execute a bounded plan, preserve the caller and report model usage.
 kinds: agent
 ---
-The agent loop takes the plan and makes it happen: it loads the chosen capabilities, hands them to the model as functions, runs every call the model makes, and returns the final answer. Write your own when you want a different way of thinking, like planning first, voting between models, or a hard budget.
-
-## The contract
+The shipped `agent-loop.agent` declares `required: [system2, discovery]`. A custom loop must declare what it uses too. The model receives function definitions only for the capabilities selected for this turn.
 
 ```ts @plaios/core/domain
 export interface AgentLoop {
@@ -15,11 +13,13 @@ export interface AgentLoop {
 }
 
 export interface AgentLoopOptions {
-  capabilityIds: readonly string[];   // from the orchestrator
-  stream: boolean;                    // false when AI_STREAM=false
+  capabilityIds: readonly string[];
+  stream: boolean;
+  modelTier?: "economy" | "standard";
+  onUsage?: (usage: ModelUsage) => void;
   signal?: AbortSignal;
-  onEvent?: AgentLoopEventHandler;    // feeds telemetry
-  bypassModel?: boolean;              // run the capability directly
+  onEvent?: AgentLoopEventHandler;
+  bypassModel?: boolean;
 }
 
 export type AIProcessResult =
@@ -27,37 +27,26 @@ export type AIProcessResult =
   | { type: "stream"; stream: AsyncIterable<string> };
 ```
 
-Like orchestrators, agent loops always receive `model` and `capabilityDiscovery` in their options.
+## Run the plan
 
-## The default loop, in 20 lines
+1. Deduplicate ids, apply a finite budget and resolve them through `capabilityDiscovery.get(id)`. Skip unavailable tools. Never enumerate extra tools to work around a failed lookup. The default loop caps loaded capabilities at 50 and model steps at 100 unless configured otherwise.
+2. On ordinary model turns the default loop also requests `memory.retrieval` and `agent-os.docs`. A guest gets only the host-supplied list and guest instructions. Do not add owner tools, retrieval, docs, planning or subagents to guest turns.
+3. Build strict functions from each manifest. Use a fresh run and call id, preserve trusted session and user, and forward cancellation. Execute through the [scoped catalog](#discovery), including nested calls. Never forward a model-supplied owner or bypass flag.
+4. Append the destination's formatting instructions from `metadata.instructions`. Pass validated image attachments as `{ text, images }` to a capable model. Keep `onEvent` telemetry separate from the [domain event bus](#events). Tool arguments, raw results and reasoning belong outside domain events.
+5. Return the final text or stream. Finish or close streams so accounting and cleanup run. Surface failures accurately, including a partial or unconfirmed delivery.
 
-```ts src/agent.ts
-import type { AgentLoop, AgentLoopOptions, AIExecutableFunctionDefinition, AIProcessResult, CapabilityDiscovery, InputMessage, System2 } from "@plaios/core/domain";
+## Direct calls and retries
 
-export class SimpleAgentLoop implements AgentLoop {
-  constructor(private readonly options: { model: System2; capabilityDiscovery: CapabilityDiscovery }) {}
+`directText` is a completed router answer. `bypassModel` instead asks the loop to run selected tools with `{ text, history? }` and use their summaries. The default loop can fall back to generation if **every** direct tool reports an explicit pre-execution miss such as `NO_DEVICE_MATCH`. A visual report may also require a model to describe returned images.
 
-  async run(message: InputMessage, options: AgentLoopOptions): Promise<AIProcessResult> {
-    const ids = ["memory.retrieval", "agent-os.docs", ...options.capabilityIds];
-    const capabilities = (await Promise.all([...new Set(ids)].map((id) => this.options.capabilityDiscovery.get(id)))).filter((item) => item !== undefined);
-    const functions: AIExecutableFunctionDefinition[] = capabilities.map((capability) => ({
-      name: capability.manifest.name,
-      description: capability.manifest.description,
-      inputSchema: capability.manifest.inputSchema,
-      strict: true,
-      execute: (args, context) => capability.execute(args, { runId: message.id, callId: context.callId, sessionId: message.sessionId, userId: message.userId, startedAt: new Date(), signal: context.signal }),
-    }));
-    const instructions = ["You are PLAIOS.", String(message.metadata?.instructions ?? "")].join("\n");
-    return this.options.model.processWithFunctions(message.text, functions, { stream: options.stream, instructions, signal: options.signal, maxSteps: 25 });
-  }
-}
-```
+A pending or denied approval, an exception or an uncertain change blocks a second attempt in the same run. Respect `retryable: false`. For ordinary retryable failures, allow repetition only for declared idempotent operations, including exact `idempotentActions`. A fresh approval still needs the [same authorization check](#approvals).
 
-## Things the host expects you to respect
+## Usage and budgets
 
-- **`metadata.instructions`** carries the chosen output's formatting rules, including the full chat component library in the web chat. Append it to your system instructions or the web chat cannot draw cards.
-- **Always load `memory.retrieval` and `agent-os.docs`** (the default loop's `alwaysCapabilityIds`). The first lets the model dig deeper into memory; the second lets it read any capability's manual.
-- **Emit `onEvent`** (`capability.started`, `capability.completed`, `capability.failed`) if you want your runs to show in telemetry.
-- **Images**: when `message.attachments` holds images, pass `{ text, images }` as the `AIInput` so vision models can see them.
+With `modelTier: "economy"`, use the configured `economyModel` if present, otherwise the standard model. An invalid configured instance is a setup error. Never submit the request twice merely because generation failed. Forward [ModelUsage](#models) reports once. If a provider reports nothing, the default loop estimates from observed text. Label that estimate. Local answers without model work incur no model call.
 
-> **Tip** `bypassModel` means "the orchestrator is sure". The default loop then runs each chosen capability with the raw user text and history, and joins their `summary` fields into the answer. No model call at all: that is the sub-second path.
+Agent Budget consumes `turn.completed`, `capability.completed` and `capability.failed`. Call `read_agent_budget` with `{"period":"month"}`. Missing rates or token counts leave cost coverage incomplete. Thresholds issue alerts. They do not enforce a hard spending cap. Test additive reports, no-report fallback, a fully direct read, stream completion, cancellation and repeated failed writes.
+
+## Attachments
+
+Pass the input's typed images to a model capable of reading them. Keep host paths out of prompts and capability metadata. Only the host grants [AttachmentReader](#assets) to the direct tool on a permitted owner request. A nested tool cannot redeclare attachment metadata to acquire those bytes. Never put a reader into history or an event.

@@ -1,9 +1,9 @@
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync, openSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { glob, mkdir, readFile, writeFile } from "node:fs/promises";
 import { userInfo } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { styleText } from "node:util";
 import { cancel, confirm, intro, isCancel, log, note, outro, password, spinner, text } from "@clack/prompts";
@@ -15,6 +15,7 @@ import {
   type DynamicComponentConfig,
 } from "@plaios/app-dynamic";
 import { pickMany, pickOne } from "./picker.js";
+import { locateWorkspaceRoot } from "./workspace.js";
 
 interface Secret {
   env: string;
@@ -216,43 +217,84 @@ export const TOOLS: readonly Feature[] = [
 export const SETUP_STEPS = ["ai", "environment", "database", "channel", "tool"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 export type Catalog = Record<SetupStep, readonly Feature[]>;
+type DeclaredFeature = Feature & { step: SetupStep };
+type Declarations = Map<string, DeclaredFeature[]>;
 
 /** Offered when the registry cannot be searched, and for packages that do not declare `plaios.setup` yet. */
 export const BUILT_IN: Catalog = { ai: AI_CHOICES, environment: ENVIRONMENTS, database: DATABASES, channel: CHANNELS, tool: TOOLS };
 
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
+const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const optionalString = (value: unknown) => value === undefined || typeof value === "string";
+const isIdentifier = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value === value.trim();
 
 /**
  * Reads the setup entries a package declares in package.json under `plaios.setup`.
  * Registry data is untrusted: an entry with any malformed field is skipped. Undefined when the package declares none.
  */
-export function declaredFeatures(name: string, packageJson: unknown): (Feature & { step: SetupStep })[] | undefined {
+export function declaredFeatures(
+  name: string,
+  packageJson: unknown,
+  version = "latest",
+): DeclaredFeature[] | undefined {
+  if (!PACKAGE_NAME.test(name)) return;
+
   const entries = isRecord(packageJson) && isRecord(packageJson.plaios) ? packageJson.plaios.setup : undefined;
-  if (!Array.isArray(entries)) return undefined;
+
+  if (!Array.isArray(entries)) return;
+
   return entries.flatMap((entry) => {
-    if (!isRecord(entry) || !SETUP_STEPS.includes(entry.step as SetupStep) || typeof entry.label !== "string" || !optionalString(entry.hint) || !optionalString(entry.icon)) return [];
+    if (!isRecord(entry) || !SETUP_STEPS.includes(entry.step as SetupStep) ||
+        typeof entry.label !== "string" || !entry.label.trim() ||
+        !optionalString(entry.hint) || !optionalString(entry.icon)) return [];
+
     const components = Array.isArray(entry.components) ? entry.components : [];
-    const secrets = Array.isArray(entry.secrets) ? entry.secrets : entry.secrets === undefined ? [] : undefined;
+    const secrets = entry.secrets === undefined ? [] : entry.secrets;
     const model = entry.model;
-    if (components.length === 0 || !components.every((c) => isRecord(c) && typeof c.interface === "string" && typeof c.instanceId === "string" && (c.config === undefined || isRecord(c.config)))) return [];
-    if (!secrets?.every((s) => isRecord(s) && typeof s.env === "string" && ENV_NAME.test(s.env) && typeof s.question === "string" && optionalString(s.fallback))) return [];
-    if (model !== undefined && !(isRecord(model) && typeof model.env === "string" && ENV_NAME.test(model.env) && typeof model.fallback === "string")) return [];
+
+    if (!components.length || !components.every((component) =>
+      isRecord(component) && isIdentifier(component.interface) && isIdentifier(component.instanceId) &&
+      (component.config === undefined || isRecord(component.config)),
+    )) return [];
+
+    if (!Array.isArray(secrets) || !secrets.every((secret) =>
+      isRecord(secret) && typeof secret.env === "string" && ENV_NAME.test(secret.env) &&
+      typeof secret.question === "string" && optionalString(secret.fallback) &&
+      (secret.secret === undefined || typeof secret.secret === "boolean") &&
+      (secret.optional === undefined || typeof secret.optional === "boolean"),
+    )) return [];
+
+    if (model !== undefined && !(isRecord(model) && typeof model.env === "string" &&
+        ENV_NAME.test(model.env) && typeof model.fallback === "string")) return [];
+
     return [{
       step: entry.step as SetupStep,
       label: entry.label,
       hint: entry.hint as string | undefined,
       icon: entry.icon as string | undefined,
       model: model as Feature["model"],
-      components: components.map((c) => ({ package: name, version: "latest", interface: String(c.interface), instanceId: String(c.instanceId), config: (c.config ?? {}) as Record<string, unknown> })),
-      secrets: secrets.map((s) => ({ env: String(s.env), question: String(s.question), secret: s.secret === true, optional: s.optional === true, fallback: s.fallback as string | undefined })),
+      components: components.map((c) => ({
+        package: name,
+        version,
+        interface: String(c.interface),
+        instanceId: String(c.instanceId),
+        config: (c.config ?? {}) as Record<string, unknown>,
+      })),
+      secrets: secrets.map((s) => ({
+        env: String(s.env),
+        question: String(s.question),
+        secret: s.secret === true,
+        optional: s.optional === true,
+        fallback: s.fallback as string | undefined,
+      })),
     }];
   });
 }
 
 /** The built-in choices, where every package that declares its own entries replaces its built-in ones. */
-export function mergeCatalog(declared: ReadonlyMap<string, readonly (Feature & { step: SetupStep })[]>): Catalog {
+export function mergeCatalog(declared: ReadonlyMap<string, readonly DeclaredFeature[]>): Catalog {
   const declaredBy = (feature: Feature) => feature.components.some((c) => declared.has(c.package));
   const extra = [...declared.values()].flat();
   const pick = (step: SetupStep) => [...BUILT_IN[step].filter((feature) => !declaredBy(feature)), ...extra.filter((feature) => feature.step === step)];
@@ -265,8 +307,44 @@ const fetchJson = async (url: URL | string, timeout: number) => {
   return response.json() as Promise<unknown>;
 };
 
-/** Searches the registry for PLAIOS packages and collects the setup entries their latest versions declare. */
-export async function discoverCatalog(registry: string): Promise<Catalog> {
+/** Only package metadata is read during setup. Plugin code runs in the host after selection. */
+export async function discoverWorkspaceFeatures(projectRoot: string): Promise<Declarations> {
+  const declared: Declarations = new Map();
+  const root = locateWorkspaceRoot(projectRoot);
+
+  if (!root) return declared;
+
+  const runtime = join(projectRoot, ".agent-os", "runtime");
+  const manifests = glob("packages/{*,*/*}/agent-os.package.yaml", { cwd: root });
+
+  for await (const manifest of manifests) {
+    const directory = join(root, dirname(manifest));
+    const path = join(directory, "package.json");
+    let metadata: unknown;
+
+    try {
+      metadata = JSON.parse(await readFile(path, "utf8"));
+    } catch (error) {
+      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") {
+        continue;
+      }
+
+      throw error;
+    }
+
+    if (!isRecord(metadata) || typeof metadata.name !== "string") continue;
+
+    const version = `link:${relative(runtime, directory).split(sep).join("/")}`;
+    const features = declaredFeatures(metadata.name, metadata, version);
+
+    if (features?.length) declared.set(metadata.name, features);
+  }
+
+  return declared;
+}
+
+/** Search the registry without replacing local declarations with published copies. */
+export async function discoverCatalog(registry: string, workspace: Declarations = new Map()): Promise<Catalog> {
   const search = new URL("/-/v1/search", `${registry}/`);
   // Verdaccio rejects an empty query with 400; every PLAIOS package carries this keyword.
   search.searchParams.set("text", "plaios");
@@ -274,8 +352,10 @@ export async function discoverCatalog(registry: string): Promise<Catalog> {
   const body = await fetchJson(search, 8000);
   const names = (isRecord(body) && Array.isArray(body.objects) ? body.objects : [])
     .map((entry) => (isRecord(entry) && isRecord(entry.package) ? entry.package.name : undefined))
-    .filter((name): name is string => typeof name === "string");
-  const declared = new Map<string, (Feature & { step: SetupStep })[]>();
+    .filter((name): name is string =>
+      typeof name === "string" && PACKAGE_NAME.test(name) && !workspace.has(name),
+    );
+  const declared = new Map(workspace);
   await Promise.all(names.map(async (name) => {
     // One unreadable package should not hide the rest.
     const packument = await fetchJson(`${registry}/${name.replace("/", "%2F")}`, 15_000).catch(() => undefined);
@@ -286,12 +366,33 @@ export async function discoverCatalog(registry: string): Promise<Catalog> {
   return mergeCatalog(declared);
 }
 
+function isLinked(component: DynamicComponentConfig): boolean {
+  return component.version?.startsWith("link:") === true;
+}
+
+export function registryPackages(components: readonly DynamicComponentConfig[]): string[] {
+  return components.filter((component) => !isLinked(component)).map((component) => component.package);
+}
+
 export function buildOnboardingConfig(registry: string, features: readonly Feature[]): DynamicAppConfig {
+  const components = [...BASE, ...features.flatMap((feature) => feature.components)];
+  const ids = new Set<string>();
+
+  for (const { instanceId } of components) {
+    if (!instanceId) continue;
+
+    if (ids.has(instanceId)) {
+      throw new Error(`Multiple choices configure ${instanceId}. Select only one provider for this instance.`);
+    }
+
+    ids.add(instanceId);
+  }
+
   return {
     schemaVersion: 1,
     registry,
     server: { host: "0.0.0.0", port: 3100 },
-    components: [...BASE, ...features.flatMap((feature) => feature.components)],
+    components,
   };
 }
 
@@ -367,7 +468,16 @@ function answer<T>(value: T): Exclude<T, symbol> {
 }
 
 const options = (features: readonly Feature[]) =>
-  features.map((feature) => ({ value: feature, label: feature.label, hint: feature.hint, icon: feature.icon }));
+  features.map((feature) => {
+    const local = feature.components.some(isLinked);
+
+    return {
+      value: feature,
+      label: feature.label,
+      hint: local ? ["workspace", feature.hint].filter(Boolean).join(" · ") : feature.hint,
+      icon: feature.icon,
+    };
+  });
 
 export const LOCAL_REGISTRY = "http://localhost:4873";
 const LOCAL_REGISTRY_COMMAND = "@plaios/registry@latest";
@@ -505,17 +615,23 @@ async function chooseRegistry(projectRoot: string): Promise<string> {
   return LOCAL_REGISTRY;
 }
 
-/** The choices the registry offers; the built-in list when it cannot be searched. */
-async function loadCatalog(registry: string): Promise<Catalog> {
+/** Workspace choices stay available even when registry search is offline. */
+async function loadCatalog(registry: string, projectRoot: string): Promise<Catalog> {
+  const workspace = await discoverWorkspaceFeatures(projectRoot);
   const loading = spinner();
   loading.start(`Looking for plugins in ${registry}`);
+
   try {
-    const catalog = await discoverCatalog(registry);
-    loading.stop(`Found ${SETUP_STEPS.reduce((total, key) => total + catalog[key].length, 0)} choices in ${registry}`);
+    const catalog = await discoverCatalog(registry, workspace);
+    const total = SETUP_STEPS.reduce((count, key) => count + catalog[key].length, 0);
+    loading.stop(`Found ${total} choices including ${workspace.size} workspace packages`);
+
     return catalog;
   } catch (error) {
-    loading.error(`Could not search ${registry} (${error instanceof Error ? error.message : String(error)}); showing the built-in choices.`);
-    return BUILT_IN;
+    const message = error instanceof Error ? error.message : String(error);
+    loading.error(`Could not search ${registry} (${message}). Showing local and built-in choices.`);
+
+    return mergeCatalog(workspace);
   }
 }
 
@@ -532,7 +648,7 @@ export async function runOnboarding(configPath: string): Promise<"start" | "save
     }
 
     const registry = await chooseRegistry(dirname(configPath));
-    const catalog = await loadCatalog(registry);
+    const catalog = await loadCatalog(registry, dirname(configPath));
     const ai = answer(await pickOne(step(2, 7, "Which AI should power the agent?"), options(catalog.ai)));
     const environment = answer(await pickOne(step(3, 7, "Where should it read keys and settings from?"), options(catalog.environment)));
     const database = answer(await pickOne(step(4, 7, "Where should it keep its data?"), options(catalog.database)));
@@ -566,7 +682,8 @@ export async function runOnboarding(configPath: string): Promise<"start" | "save
     }
     // A package the registry lacks would stop the whole host at install time, so leave it out now.
     if (await registryReachable(registry)) {
-      const missing = await missingPackages(registry, features.flatMap((feature) => feature.components.map((component) => component.package)));
+      const packages = registryPackages(features.flatMap((feature) => feature.components));
+      const missing = await missingPackages(registry, packages);
       const dropped = features.filter((feature) => feature.components.some((component) => missing.includes(component.package)));
       // An agent without its model cannot start, so this one is not left out quietly.
       if (dropped.includes(ai)) throw new Error(`${ai.label} is not in ${registry} yet. Run the setup again and pick another AI or registry.`);
@@ -577,9 +694,9 @@ export async function runOnboarding(configPath: string): Promise<"start" | "save
       }
     }
 
+    const config = buildOnboardingConfig(registry, features);
     const saving = spinner();
     saving.start("Assembling your agent");
-    const config = buildOnboardingConfig(registry, features);
     await writeDynamicAppConfig(configPath, config);
     const envPath = join(dirname(configPath), ".env");
     const current = existsSync(envPath) ? await readFile(envPath, "utf8") : "";
@@ -595,13 +712,13 @@ export async function runOnboarding(configPath: string): Promise<"start" | "save
       const copying = spinner();
       copying.start("Copying your plugins into the local registry");
       try {
-        const count = await copyToLocalRegistry(registry, config.components.map((component) => component.package));
+        const count = await copyToLocalRegistry(registry, registryPackages(config.components));
         copying.stop(`Copied ${count} packages into the local registry`);
       } catch (error) {
         copying.error(`Could not copy every plugin (${error instanceof Error ? error.message : String(error)}); they will download on first start.`);
       }
     }
-    log.message(`Plugins come from ${styleText("cyan", registry)}. Switch any time in Settings → Registry, or with ${styleText("cyan", `${PLAIOS} --registry <url>`)}.`);
+    log.message(`Package registry: ${styleText("cyan", registry)}. Switch any time in Settings → Registry, or with ${styleText("cyan", `${PLAIOS} --registry <url>`)}.`);
     const links = [`${styleText("cyan", "➜")}  Agent   ${styleText(["cyan", "bold"], `http://localhost:${config.server.port}`)}  ${styleText("dim", "once it starts")}`];
     if (registry === LOCAL_REGISTRY) links.push(`${styleText("cyan", "➜")}  Store   ${styleText(["cyan", "bold"], LOCAL_REGISTRY)}`);
     log.message(links.join("\n"));

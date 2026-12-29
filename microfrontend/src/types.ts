@@ -1,6 +1,9 @@
 import type { ComponentType } from "react";
 
 export type InterfaceKind =
+  | "events"
+  | "approvals"
+  | "context"
   | "env"
   | "system1"
   | "system2"

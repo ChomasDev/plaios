@@ -4,9 +4,10 @@
   "description": "CLI for creating and managing PLAIOS plugin packages",
   "type": "module",
   "bin": {
-    "plaios": "./dist/src/cli.js"
+    "plaios": "./bin/plaios.mjs"
   },
   "files": [
+    "bin/plaios.mjs",
     "dist/src",
     "src"
   ],
@@ -34,7 +35,7 @@
     "typescript": "7.0.2"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.15.0"
   },
   "publishConfig": {
     "access": "public"

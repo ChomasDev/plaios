@@ -47,7 +47,7 @@ export async function createPlugin(
     throw new Error("At least one plugin interface kind is required");
   }
 
-  const pascalName = toPascalCase(name);
+  const pascalName = toPascalCase(/^\d/.test(name) ? `plugin-${name}` : name);
   const packageName = `@plaios/${name}`;
   const packagesDirectory = join(workspaceRoot, "packages");
   const packageDirectory = join(packagesDirectory, name);

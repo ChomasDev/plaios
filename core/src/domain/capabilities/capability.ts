@@ -1,3 +1,4 @@
+import type { AttachmentReader } from "../input/attachment-reader.js";
 import type { CapabilityManifest } from "./capability-manifest.js";
 import type { CapabilityResult } from "./capability-result.js";
 import type { UIComponentSpec } from "./ui-component.js";
@@ -9,6 +10,8 @@ export interface CapabilityExecutionContext {
   userId?: string;
   startedAt: Date;
   signal?: AbortSignal;
+  /** A direct owner call with the attachments.read permission can read this message only. */
+  attachments?: AttachmentReader;
   metadata?: Readonly<Record<string, unknown>>;
 }
 
@@ -19,6 +22,8 @@ export interface Capability<TInput = unknown, TOutput = unknown> {
    * resources or request host permissions before the agent starts listening.
    */
   initialize?(): Promise<void>;
+  /** Pure and conservative. Only an unambiguous single read may bypass routing. */
+  canHandleReadOnly?(text: string): boolean;
   execute(
     input: TInput,
     context: CapabilityExecutionContext,
@@ -45,6 +50,9 @@ export type CapabilityType =
   | "memory"
   | "system1"
   | "system2"
+  | "events"
+  | "approvals"
+  | "context"
   | "env"
   | "input"
   | "output";

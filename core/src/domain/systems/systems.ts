@@ -1,4 +1,4 @@
-import type { AIProvider } from "../ai/ai-provider.js";
+import type { AIProvider, ModelUsage } from "../ai/ai-provider.js";
 
 /** A yes/no question; answered with the probability of yes. */
 export interface NoulQuestion {
@@ -35,6 +35,8 @@ export type SystemAnswers = Record<string, SystemAnswer>;
 
 export interface SystemAskOptions {
   signal?: AbortSignal;
+  /** Report typed routing costs independently of any later model generation. */
+  onUsage?: (usage: ModelUsage) => void;
 }
 
 /** Fast typed judgments about `state` (for example TypeSafe Jev). Optional for plugins. */

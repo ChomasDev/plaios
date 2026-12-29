@@ -1,0 +1,13 @@
+schemaVersion: 1
+id: broken
+name: Invalid plugin
+version: 1.0.0
+interfaces:
+  - { id: broken.input, kind: input, className: Adapter }
+  - { id: broken.output, kind: output, className: Adapter }
+  - { id: broken.env, kind: env, className: Derived }
+  - { id: broken.events, kind: events, className: Local }
+  - { id: broken.approvals, kind: approvals, className: Wrong }
+  - { id: broken.context, kind: context, className: Missing }
+  - { id: broken.ai, kind: ai, className: Legacy }
+  - { id: broken.missing, kind: agent, entry: ./missing, export: NoEntry }

@@ -2,63 +2,60 @@
 id: output
 part: The components
 title: Outputs
-tagline: The last mile, and the only part that knows what "sent" means.
+tagline: Route by description, then let the host deliver through the selected transport.
 kinds: output
 ---
-An output receives the answer and delivers it. That is all. But two optional fields make it smarter than it looks.
-
-## The contract
+The [orchestrator](#orchestrator) sees only `OutputTarget`, a channel and optional description. The host retains the live output, its formatting guidance and the methods that can send a message.
 
 ```ts @plaios/core/domain
 export type OutputContent = string | AsyncIterable<string>;
 
-export interface OutputInterface {
+export interface OutputTarget {
   readonly channel: OutputChannel;
-  /** Routing guidance: tells an orchestrator when to pick this output. */
   readonly description?: string;
-  /** Formatting guidance: handed to the model when this output is chosen. */
+}
+
+export interface OutputInterface extends OutputTarget {
+  readonly companion?: boolean;
+  open?(): Promise<void>;
+  close?(): Promise<void>;
   readonly instructions?: string;
   write(content: OutputContent): Promise<void>;
 }
 ```
 
-## Streaming, or not
+## Streaming and delivery
 
-`write` gets either a **string** or an **async iterable of chunks**:
-
-- When the answer goes to **one** output, you get the live stream. Render it as it arrives.
-- When it goes to **several**, the host buffers it and every output gets the finished string.
-
-Handle both, always:
+Support both content shapes. A text result is already complete. When a single destination receives a stream, drain it fully. For several response destinations, the host can collect the stream once and write the resulting string to each. A fixed `additionalOutputs` acknowledgement is a separate message.
 
 ```ts src/output.ts
 import type { OutputContent, OutputInterface } from "@plaios/core/domain";
 
-export class SlackOutput implements OutputInterface {
-  readonly channel = "slack";
-  readonly description = "Posts to the team's #agent channel. Use when the user says 'tell the team' or 'post on Slack'.";
-  readonly instructions = "Slack message: short, Slack markdown (*bold*, bullet lists), no headings.";
-
-  constructor(private readonly options: { webhookUrl: string }) {}
+export class TerminalOutput implements OutputInterface {
+  readonly channel = "terminal";
+  readonly description = "Reply to the local terminal session.";
+  readonly instructions = "Use plain text suitable for a terminal.";
 
   async write(content: OutputContent): Promise<void> {
-    const text = typeof content === "string" ? content : await collect(content);
-    await fetch(this.options.webhookUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
-  }
-}
+    const chunks = typeof content === "string" ? [content] : content;
 
-async function collect(stream: AsyncIterable<string>): Promise<string> {
-  let text = "";
-  for await (const chunk of stream) text += chunk;
-  return text;
+    for await (const chunk of chunks) {
+      process.stdout.write(chunk);
+    }
+
+    process.stdout.write("\\n");
+  }
 }
 ```
 
-## Why `description` and `instructions` matter
+Use a private local terminal for this example. In a network adapter, bind the destination to the authenticated session, handle backpressure and propagate failures. Do not retry an uncertain send blindly. `open()` is the hook for allocating a transport before input starts. Release it in `close()`, including after a partial startup.
 
-- **`description`** is how "send this to my team" ends up in Slack instead of the chat it was typed in. The orchestrator reads every output's description when it picks `outputChannel` and any `additionalOutputs`.
-- **`instructions`** reaches the model as `metadata.instructions` for this turn only. Telegram can ask for short plain text while the web chat asks for rich components, from the very same agent.
+## Routing and formatting
 
-> **Tip** If the user wrote from Telegram but the answer goes to Slack, the host tells the model so in a "Delivery context" note, so it does not say "here you go" to the wrong room.
+- `description` explains when the router should choose the channel. A destination must exist and be appropriate for this caller. Never silently send private data to another channel when the intended destination is unavailable.
+- The host adds the selected channel to `metadata.deliveryOutputChannel` and its formatting guidance to `metadata.instructions`. Keep chat cards out of plain-text outputs. Telegram can split one answer into several bubbles while preserving one history turn.
+- `companion: true` marks a separate visual aid. Keep it out of primary and additional text destinations. [Output Video](#output-video) implements `DisplayOutput` and exposes `video.present`. Its ordinary `write` rejects delivery.
 
-> **Careful** If an orchestrator names an `outputChannel` that no installed output has, the turn fails. Your channel string is an API: never rename it casually.
+Test a plain string, a multi-chunk stream, a failed write, a wrong recipient, duplicate delivery and clean shutdown. For combined transports, verify input and output share the right session after reload.
+
+A paired output uses the [same input instance](#injection) throughout its lifetime. Give a separately controllable send action its own manifest role with `required: [input]`. Verify that disabling that role removes tool access while keeping replies and reconnection available. Never initialize another socket in a paired role.

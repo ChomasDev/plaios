@@ -1,0 +1,17 @@
+{
+  "name": "@plaios/relay",
+  "type": "module",
+  "devDependencies": {
+    "@example/broken": "workspace:*",
+    "test-only": "npm:@example/broken@^1.0.0"
+  },
+  "imports": {
+    "#vendor/*": "./vendor/example/*",
+    "#library/*": "@example/*",
+    "#local/*": "./*"
+  },
+  "exports": {
+    ".": { "import": "./dist/src/index.js" },
+    "./roles/*": { "import": { "default": "./dist/src/*.js" } }
+  }
+}

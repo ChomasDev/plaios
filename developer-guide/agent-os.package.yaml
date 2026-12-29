@@ -1,8 +1,8 @@
 schemaVersion: 1
 id: developer-guide
 name: Developer Guide
-version: 0.1.1
-description: How to build PLAIOS plugins, with an interactive map of how every component talks to the others
+version: 0.2.0
+description: PLAIOS plugin contracts, generator checklist, examples and interactive map
 interfaces:
   - id: developer-guide.action
     kind: action

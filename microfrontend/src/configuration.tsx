@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-
 import { Button } from "./components/button.js";
 import {
   Card,
@@ -34,38 +33,62 @@ export function ConfigurationEditor({
   onSaveConfig,
 }: ConfigurationEditorProps) {
   const fields = component.fields ?? [];
+  const secrets = fields.filter((field) => field.type === "secret");
+  const original = { ...component.config };
+
+  for (const { key } of secrets) delete original[key];
+
   const [mode, setMode] = useState<"form" | "json">(
     fields.length ? "form" : "json",
   );
-  const [draft, setDraft] = useState(() => toDraft(component.config, fields));
-  const [json, setJson] = useState(() => toJson(component.config));
+  const [changes, setChanges] = useState<Draft>();
+  const [json, setJson] = useState<string>();
+  const [replacements, setReplacements] = useState<Draft>({});
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState<"idle" | "saving" | "saved">(
     "idle",
   );
   const [error, setError] = useState("");
+  const draft = changes ?? toDraft(original, fields);
+
+  function resetDraft(): void {
+    setChanges(undefined);
+    setJson(undefined);
+    setReplacements({});
+    setDirty(false);
+  }
 
   useEffect(() => {
-    setDraft(toDraft(component.config, component.fields ?? []));
-    setJson(toJson(component.config));
-    setDirty(false);
+    resetDraft();
     setStatus("idle");
     setError("");
-  }, [component.config, component.fields]);
+  }, [component.instanceId, component.config, component.fields]);
 
   function current(): Record<string, unknown> {
-    return mode === "form"
-      ? fromDraft(draft, fields, component.config)
-      : parseJson(json);
+    const config = json === undefined ? { ...original } : parseJson(json);
+
+    if (mode === "form") return fromDraft(draft, fields, config);
+
+    for (const { key } of secrets) {
+      if (Object.hasOwn(config, key)) {
+        throw new Error(`Inserisci ${humanize(key)} nel campo riservato sotto l’editor JSON.`);
+      }
+    }
+
+    return config;
   }
 
   function switchMode(next: "form" | "json"): void {
     if (next === mode) return;
+
     setError("");
+
     try {
       const config = current();
+
       if (next === "json") setJson(toJson(config));
-      else setDraft(toDraft(config, fields));
+      else setChanges(toDraft(config, fields));
+
       setMode(next);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -73,29 +96,34 @@ export function ConfigurationEditor({
   }
 
   async function save(): Promise<void> {
+    if (!onSaveConfig || !dirty || status === "saving") return;
+
     setError("");
 
     let config: Record<string, unknown>;
     try {
       config = current();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Invalid value");
+      setError(reason instanceof Error ? reason.message : "Valore non valido");
       return;
+    }
+
+    for (const { key } of secrets) {
+      const value = replacements[key];
+
+      if (typeof value === "string" && value.trim()) config[key] = value;
     }
 
     setStatus("saving");
     try {
-      if (onSaveConfig) {
-        await onSaveConfig(config);
-      } else {
-        await saveWithDefaultEndpoint(component.instanceId, config);
-      }
-      setDirty(false);
+      await onSaveConfig(config);
+
+      resetDraft();
       setStatus("saved");
       window.setTimeout(() => setStatus("idle"), 1_400);
     } catch (reason) {
       setError(
-        reason instanceof Error ? reason.message : "Could not save configuration",
+        reason instanceof Error ? reason.message : "Impossibile salvare le impostazioni",
       );
       setStatus("idle");
     }
@@ -105,7 +133,7 @@ export function ConfigurationEditor({
   const extraKeys = Object.keys(component.config).filter(
     (key) => !declared.has(key),
   );
-  const ordered = [...fields].sort(
+  const ordered = (mode === "form" ? [...fields] : secrets).sort(
     (a, b) => Number(Boolean(b.required)) - Number(Boolean(a.required)),
   );
 
@@ -114,17 +142,18 @@ export function ConfigurationEditor({
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1.5">
-            <CardTitle>Settings</CardTitle>
+            <CardTitle>Impostazioni</CardTitle>
             <CardDescription>
               {fields.length
-                ? "Leave a field empty to use its default or environment variable."
-                : "This package does not describe its settings, so they are edited as JSON."}
+                ? "Per i campi vuoti valgono la variabile d’ambiente o il valore predefinito."
+                : "Modifica le impostazioni in JSON."}{" "}
+              {secrets.length > 0 && "Per conservare le credenziali salvate lascia vuoti i campi riservati."}
             </CardDescription>
           </div>
           {fields.length ? (
             <div
               role="tablist"
-              aria-label="Editor mode"
+              aria-label="Modalità di modifica"
               className="inline-flex rounded-lg border p-0.5 text-xs"
             >
               {(["form", "json"] as const).map((item) => (
@@ -141,7 +170,7 @@ export function ConfigurationEditor({
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {item === "form" ? "Form" : "JSON"}
+                  {item === "form" ? "Campi" : "JSON"}
                 </button>
               ))}
             </div>
@@ -149,49 +178,54 @@ export function ConfigurationEditor({
         </div>
       </CardHeader>
       <CardContent>
-        {mode === "form" ? (
-          <form
-            className="space-y-5"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
-          >
+        <form
+          className="min-w-0"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <fieldset disabled={!onSaveConfig || status === "saving"} className="min-w-0 space-y-5">
+            {mode === "json" ? (
+              <Textarea
+                value={json ?? toJson(original)}
+                onChange={(event) => {
+                  setJson(event.target.value);
+                  setDirty(true);
+                  setStatus("idle");
+                }}
+                spellCheck={false}
+                className="min-h-96 resize-y font-mono leading-6"
+                aria-label="Configurazione del componente in JSON"
+              />
+            ) : null}
             {ordered.map((field) => (
               <FieldInput
                 key={field.key}
                 field={field}
-                value={draft[field.key]}
-                original={component.config[field.key]}
+                value={field.type === "secret" ? replacements[field.key] : draft[field.key]}
+                original={original[field.key]}
                 onChange={(value) => {
-                  setDraft((prev) => ({ ...prev, [field.key]: value }));
+                  if (field.type === "secret") {
+                    setReplacements((prev) => ({ ...prev, [field.key]: value }));
+                  } else {
+                    setChanges({ ...draft, [field.key]: value });
+                  }
+
                   setDirty(true);
                   setStatus("idle");
                 }}
               />
             ))}
-            {extraKeys.length ? (
+            {mode === "form" && extraKeys.length ? (
               <p className="text-xs text-muted-foreground">
-                Also set: {extraKeys.join(", ")}. Switch to JSON to edit{" "}
-                {extraKeys.length === 1 ? "it" : "them"}.
+                Passa a JSON per modificare anche {extraKeys.join(", ")}.
               </p>
             ) : null}
-          </form>
-        ) : (
-          <Textarea
-            value={json}
-            onChange={(event) => {
-              setJson(event.target.value);
-              setDirty(true);
-              setStatus("idle");
-            }}
-            spellCheck={false}
-            className="min-h-96 resize-y font-mono leading-6"
-            aria-label="Component configuration JSON"
-          />
-        )}
+          </fieldset>
+        </form>
       </CardContent>
-      <CardFooter className="justify-between gap-4">
+      <CardFooter className="flex-wrap justify-between gap-3">
         <p
           className={cn(
             "text-sm",
@@ -199,17 +233,17 @@ export function ConfigurationEditor({
           )}
           role={error ? "alert" : undefined}
         >
-          {error || (dirty ? "Unsaved changes" : "")}
+          {error || (!onSaveConfig ? "Sola lettura" : dirty ? "Modifiche da salvare" : "")}
         </p>
         <Button
           onClick={save}
-          disabled={status === "saving" || (!dirty && status !== "saved")}
+          disabled={!onSaveConfig || status === "saving" || !dirty}
         >
           {status === "saving"
-            ? "Saving…"
+            ? "Salvataggio…"
             : status === "saved"
-              ? "Saved"
-              : "Save settings"}
+              ? "Salvato"
+              : "Salva impostazioni"}
         </Button>
       </CardFooter>
     </Card>
@@ -227,12 +261,12 @@ function FieldInput({
   original: unknown;
   onChange(value: string | boolean): void;
 }) {
-  const [reveal, setReveal] = useState(false);
   const id = `config-${field.key}`;
-  const hasDefault = field.default !== undefined && field.default !== "";
+  const secret = field.type === "secret";
+  const hasDefault = !secret && field.default !== undefined && field.default !== "";
   const hint = [
-    hasDefault ? `Default: ${String(field.default)}` : "",
-    field.env ? `Env: ${field.env}` : "",
+    hasDefault ? `Predefinito · ${String(field.default)}` : "",
+    field.env ? `Ambiente · ${field.env}` : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -260,18 +294,21 @@ function FieldInput({
   }
 
   const text = typeof value === "string" ? value : "";
-  const multiline =
+  const multiline = !secret && (
     (original !== null && typeof original === "object") ||
     text.includes("\n") ||
-    /json/i.test(field.description ?? "");
-  const placeholder = hasDefault ? String(field.default) : field.env ? `$${field.env}` : "";
+    /json/i.test(field.description ?? "")
+  );
+  const placeholder = secret
+    ? "Inserisci un nuovo valore per sostituirlo"
+    : hasDefault ? String(field.default) : field.env ? `$${field.env}` : "";
 
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
         <Label htmlFor={id}>{humanize(field.key)}</Label>
         {field.required ? (
-          <span className="text-xs font-medium text-destructive">Required</span>
+          <span className="text-xs font-medium text-destructive">Obbligatorio</span>
         ) : null}
       </div>
       {field.description ? (
@@ -289,32 +326,15 @@ function FieldInput({
           className="min-h-28 resize-y font-mono text-xs leading-5"
         />
       ) : (
-        <div className="flex gap-2">
-          <Input
-            id={id}
-            type={
-              field.type === "secret" && !reveal
-                ? "password"
-                : field.type === "number"
-                  ? "number"
-                  : "text"
-            }
-            value={text}
-            placeholder={placeholder}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(event) => onChange(event.target.value)}
-          />
-          {field.type === "secret" ? (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setReveal((on) => !on)}
-            >
-              {reveal ? "Hide" : "Show"}
-            </Button>
-          ) : null}
-        </div>
+        <Input
+          id={id}
+          type={secret ? "password" : field.type === "number" ? "number" : "text"}
+          value={text}
+          placeholder={placeholder}
+          autoComplete={secret ? "new-password" : "off"}
+          spellCheck={false}
+          onChange={(event) => onChange(event.target.value)}
+        />
       )}
       {hint ? <p className="font-mono text-[11px] text-muted-foreground">{hint}</p> : null}
     </div>
@@ -353,13 +373,13 @@ function fromDraft(
       delete config[key];
     } else if (type === "number") {
       const number = Number(text);
-      if (!Number.isFinite(number)) throw new Error(`${humanize(key)} must be a number`);
+      if (!Number.isFinite(number)) throw new Error(`Inserisci un numero per ${humanize(key)}`);
       config[key] = number;
     } else if (original[key] !== null && typeof original[key] === "object") {
       try {
         config[key] = JSON.parse(text);
       } catch {
-        throw new Error(`${humanize(key)} must be valid JSON`);
+        throw new Error(`Inserisci JSON valido per ${humanize(key)}`);
       }
     } else {
       config[key] = value;
@@ -373,10 +393,10 @@ function parseJson(text: string): Record<string, unknown> {
   try {
     value = JSON.parse(text);
   } catch (reason) {
-    throw new Error(reason instanceof Error ? reason.message : "Invalid JSON");
+    throw new Error(reason instanceof Error ? reason.message : "JSON non valido");
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Configuration must be a JSON object");
+    throw new Error("La configurazione deve essere un oggetto JSON");
   }
   return value as Record<string, unknown>;
 }
@@ -395,22 +415,22 @@ export function InstanceSummary({
       <details className="group">
         <summary className="cursor-pointer list-none p-5 marker:hidden [&::-webkit-details-marker]:hidden">
           <CardTitle className="flex items-center justify-between text-base">
-            Technical details
+            Dettagli tecnici
             <span className="text-muted-foreground transition-transform group-open:rotate-90">›</span>
           </CardTitle>
-          <CardDescription className="mt-1.5">IDs, interface and package version.</CardDescription>
+          <CardDescription className="mt-1.5">Identificatori, interfaccia e versione del pacchetto.</CardDescription>
         </summary>
         <div className="border-t p-5">
           <dl className="space-y-4 text-sm">
-            <Field label="Configuration ID" value={component.instanceId} />
-            <Field label="Interface" value={component.kind} />
-            <Field label="Interface ID" value={component.id} />
+            <Field label="ID configurazione" value={component.instanceId} />
+            <Field label="Interfaccia" value={component.kind} />
+            <Field label="ID interfaccia" value={component.id} />
             <Field
-              label="Package"
+              label="Pacchetto"
               value={component.packageId ?? component.id.split(".")[0] ?? component.id}
             />
             <Field
-              label="Version"
+              label="Versione"
               value={component.version ?? "workspace default"}
             />
           </dl>
@@ -428,7 +448,7 @@ export function CapabilityMicrofrontend({
     <MicrofrontendFrame
       component={component}
       title={humanize(component.id)}
-      description={`Manage the ${component.kind} interface without leaving its package boundary.`}
+      description={`Configurazione dell’interfaccia ${component.kind}.`}
     >
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         <ConfigurationEditor
@@ -456,19 +476,4 @@ function humanize(value: string): string {
     .split(/[._\s-]+/)
     .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
     .join(" ");
-}
-
-async function saveWithDefaultEndpoint(
-  instanceId: string,
-  config: Record<string, unknown>,
-): Promise<void> {
-  const response = await fetch("/api/configuration", {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ instanceId, config }),
-  });
-  const result = (await response.json()) as { error?: string };
-  if (!response.ok) {
-    throw new Error(result.error ?? "Could not save configuration");
-  }
 }

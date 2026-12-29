@@ -34,6 +34,8 @@ export interface DatabaseOrder {
 
 export interface DatabaseQuery {
   where?: Readonly<Record<string, unknown>>;
+  /** Each named column must be distinct from its value, including null, before pagination. */
+  exclude?: Readonly<Record<string, unknown>>;
   orderBy?: readonly DatabaseOrder[];
   limit?: number;
   offset?: number;

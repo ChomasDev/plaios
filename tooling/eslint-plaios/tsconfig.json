@@ -1,0 +1,40 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "jsx": "preserve",
+    "allowJs": true,
+    "noEmit": true,
+    "noResolve": true,
+    "lib": ["ES2022"],
+    "types": [],
+    "paths": {
+      "@plaios/core": ["../../core/src/index.ts"],
+      "@plaios/core/domain": ["../../core/src/domain/index.ts"],
+      "@plaios/*": ["../../packages/*/src/index.ts"]
+    }
+  },
+  "include": [
+    "../../*/src",
+    "../../*/web",
+    "../../packages/*/src",
+    "../../packages/*/web",
+    "../../packages/*/receiver",
+    "../../packages/*/*/src",
+    "../../packages/*/*/web",
+    "../../packages/*/*/receiver",
+    "../../*/receiver"
+  ],
+  "exclude": [
+    "../../packages/**/node_modules",
+    "../../packages/**/dist",
+    "../../packages/**/vendor",
+    "../../packages/**/test",
+    "../../packages/**/tests",
+    "../../packages/**/fixture",
+    "../../packages/**/fixtures",
+    "../../packages/**/__fixtures__",
+    "../../packages/**/__tests__",
+    "../../packages/**/*.test.*",
+    "../../packages/**/*.spec.*"
+  ]
+}

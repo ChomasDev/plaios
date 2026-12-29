@@ -1,106 +1,66 @@
 # PLAIOS
 
-**The Pluggable AI Operating System.** Say it "PLAY-os". An operating system for AI agents, where every part is a plugin.
+**The Pluggable AI Operating System.** Say it “PLAY-os”. The model, tools, memory, router, channels and review policy are replaceable packages. The host owns the connections between them. A plugin describes its interfaces and dependencies in `agent-os.package.yaml` and implements the contracts exported by `@plaios/core/domain`.
 
-Most agent frameworks give you a brain and let you bolt tools onto it. PLAIOS does the opposite: there is no brain. There is a host that loads packages, hands each one the others it asked for, and gets out of the way. The model is a package. The memory is a package. The router that picks tools is a package. Telegram, the web chat, the cron scheduler, Home Assistant: all packages, all on the same contracts.
+**[Guida a Main, missioni e schermi](docs/main.md)** · [How to run](docs/how-to-run.md) · [Plugin generator checklist](developer-guide/guide/00-generator.md) · [Plugin index](developer-guide/guide/05-plugins.md)
 
-This repo is where you start. It holds the contracts, the shared UI kit, the tooling, the docs, and (as git submodules) the runtime host and every published plugin, so one `git clone --recursive` gives you the whole system.
+## Try Main from this checkout
 
-## Why it exists
+Use Node 24.7 or newer and pnpm 10.28.0 for the complete workspace. A Git checkout needs both submodules. If either is empty, run `git submodule update --init --recursive`.
 
-- **Swap anything.** Want a different model, memory or router? Write a class that satisfies the interface in `@plaios/core/domain` and point `plaios.yaml` at it. Nothing in the host changes.
-- **Wiring is declared, not coded.** A plugin's `agent-os.package.yaml` says what it is (`kind: action`) and what it needs (`required: [env]`). The host builds its constructor options. Plugins never import each other.
-- **Every part has a face.** Each interface ships a React microfrontend, so every component gets a settings page in the control plane, and capabilities can teach the model to draw live cards inside its answers.
-- **Install without restarting.** Plugins are ordinary npm packages. The host installs them from a registry at runtime, from config or from the built-in Store.
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm demo:main
+```
 
-## How it works
+Open the printed loopback address. The [temporary demo](tooling/integration/README.md) includes sample lists, an approval, a mission, a budget, reminders, a local notification inbox and a deterministic model. Press Ctrl+C to stop it. Run `pnpm demo:main --check` for the automated path. No external credentials or registry publication are needed.
+
+For a persistent installation, [stage the packages locally](docs/how-to-run.md#local-profile) or select a trusted registry. The [Main profile](examples/plaios.main.yaml) leaves remote channels disabled. The [full profile](examples/plaios.full.yaml) enables Telegram and uses Codex. Both target the exact workspace versions. Review [administrative access](app-dynamic/ADMIN-ACCESS.md) and [existing graph compatibility](packages/memory-graph/COMPATIBILITY.md) before upgrading an installation.
+
+## How a request moves through PLAIOS
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="Message flow: an input fires, the runtime recalls and saves memory, the orchestrator picks tools and output using discovery and the LLM, the agent loop calls the LLM and actions, outputs deliver, and memory keeps the answer" width="100%">
+  <img src="docs/assets/architecture.svg" alt="PLAIOS input, memory, routing, tool discovery, execution and outputs" width="100%">
 </p>
 
-1. **An input fires** (web chat, Telegram, voice, cron, an OpenAI-compatible API).
-2. **Memory recalls** the last 10 turns and up to 10 relevant long-term memories.
-3. **The user's turn is saved** to memory.
-4. **The orchestrator decides** which tools the agent may use and which output answers, using **discovery** to find candidate tools and the **LLM** to choose.
-5. What it proposed to remember is **stored**.
-6. **The agent loop runs**: the LLM reasons and calls **actions** (fetched from discovery by id) until it has an answer.
-7. **Outputs deliver**: one gets the live stream, the others the finished text.
-8. **Memory keeps** the answer.
+1. A trusted input supplies the channel, session and identity. The host serializes turns within a session. Guests follow a restricted path.
+2. Conversation history, selected memories and owner-scoped context providers prepare the request. Long documents can contribute just the relevant passages.
+3. An orchestrator chooses a local response, a direct capability or a model-assisted route. The agent can use an optional economy model. Discovery supplies the allowed catalog.
+4. The host checks a capability call, including nested calls, against the current identity, lifetime and approval policy. It publishes bounded activity events. Background jobs persist their own progress.
+5. The selected output delivers the response. A companion display can receive an approved visual request mapped to the input’s device and room. A receipt is required to claim delivery.
+6. The host records the outcome and updates history. Learning and reflection keep proposed changes available for review.
 
-Every box is a plugin, and **env** and the **database** are injected into whichever plugin lists them in `required`. At boot the host installs the packages from `plaios.yaml`, builds them in dependency order and registers every action in discovery.
+Read [one turn in detail](developer-guide/guide/02-journey.md). The host passes restricted service views. Installed Node and React packages still run with shared process or browser privileges. Review code before allowing it access to real data.
 
-Inputs never know outputs exist, the agent loop never touches memory directly: every arrow goes through a contract in `core/`. The full walkthrough is in the developer guide, chapter [One message, start to finish](developer-guide/guide/02-journey.md).
+## Develop a plugin
 
-## What is in this repo
+```sh
+pnpm plaios create action weather --yes
+pnpm install
+```
 
-| Path | What it is |
+Start with the [generator checklist](developer-guide/guide/00-generator.md), [quickstart](developer-guide/guide/04-quickstart.md) and [authoring skill](.claude/skills/create-plaios-plugin/SKILL.md). The guide is Markdown and an installable plugin with the tool `read_developer_guide`. Keep package generation, review, publication and deployment separate.
+
+- The [core](core/src/domain/index.ts) defines the contracts. [Dependency injection](developer-guide/guide/30-injection.md), [boundaries](developer-guide/guide/37-boundaries.md) and [ESLint](tooling/eslint-plaios/README.md) describe what a consumer can do.
+- The [host](app-dynamic) composes the packages in [packages/](packages), loads their React pages and serves Main. The [UI kit](microfrontend) supplies shared components. Use [Main](developer-guide/guide/25-main-directory.md) for a summary, [Canvas](developer-guide/guide/27-canvas.md) for timely suggestions and [the display protocol](developer-guide/guide/26-output-video.md) for another screen.
+- The [package manager](package-manager) owns setup and scaffolding. [Local releases](tooling/release/README.md) use verified archives. The [registry](registry) is optional for local staging.
+
+## Verify the workspace
+
+| Command | Result |
 | --- | --- |
-| [`core/`](core) | `@plaios/core`: provider-neutral TypeScript contracts (input, output, capability, memory, orchestrator, agent, AI, database, env, discovery). No runtime code. |
-| [`microfrontend/`](microfrontend) | `@plaios/microfrontend`: shared React contracts, config editor, theme and shadcn-style components for plugin pages. |
-| [`package-manager/`](package-manager) | `@plaios/package-manager`: the `plaios` CLI: first-run setup, `plaios create`, `plaios start`. |
-| [`developer-guide/`](developer-guide) | The developer guide, as markdown in [`developer-guide/guide`](developer-guide/guide) and as an installable plugin (a page in the UI plus a `read_developer_guide` tool for the agent). |
-| [`app-dynamic/`](https://github.com/ChomasDev/plaios-app) | Submodule. `@plaios/app-dynamic`: the runtime host and control plane. |
-| [`packages/`](https://github.com/ChomasDev/plaios-packages) | Submodule. Every plugin: Telegram, Codex, SQLite, memory graph, agent loop, orchestrators, actions. |
-| [`examples/plaios.full.yaml`](examples/plaios.full.yaml) | A full reference component graph. Your own `plaios.yaml` is generated by `plaios` on first run and not committed. |
-
-Everything is one pnpm workspace, so the submodules build against the local `core` and `microfrontend` (`workspace:*`).
-
-## Quick start
-
-In an empty folder (Node.js 22.5 or newer):
-
-```bash
-npx plaios         # pick the AI, environment, database, channels and tools, then it starts
-```
-
-From source:
-
-```bash
-git clone --recursive https://github.com/ChomasDev/plaios.git
-cd plaios
-pnpm install && pnpm build
-pnpm plaios        # first run: pick the AI, channels and tools in the terminal, then it starts
-```
-
-The plugins are installed from an npm registry, so the first time you also need a local one with the plugins published. **[How to run PLAIOS](docs/how-to-run.md)** covers it step by step.
-
-## Build your own plugin
-
-```bash
-pnpm plaios create action weather   # scaffolds packages/weather
-```
-
-Working with Claude Code? The repo ships a **`create-plaios-plugin`** skill (`.claude/skills/`): ask it for "a plugin that …" and it scaffolds, implements, tests and publishes the package following the guide.
-
-Then read the [quickstart chapter](developer-guide/guide/04-quickstart.md), or the whole guide as one page at `/docs/` on the website. Chapters by topic:
-
-- Start here: [why](developer-guide/guide/01-why.md), [one message end to end](developer-guide/guide/02-journey.md), [anatomy of a package](developer-guide/guide/03-anatomy.md), [quickstart](developer-guide/guide/04-quickstart.md)
-- Components: [input](developer-guide/guide/10-input.md), [output](developer-guide/guide/11-output.md), [action](developer-guide/guide/12-action.md), [memory](developer-guide/guide/13-memory.md), [orchestrator](developer-guide/guide/14-orchestrator.md), [agent loop](developer-guide/guide/15-agent.md), [discovery](developer-guide/guide/16-discovery.md), [models](developer-guide/guide/17-models.md), [database](developer-guide/guide/18-database.md), [env](developer-guide/guide/19-env.md)
-- Superpowers: [injection](developer-guide/guide/30-injection.md), [config and secrets](developer-guide/guide/31-config.md), [pages](developer-guide/guide/32-pages.md), [chat components](developer-guide/guide/33-chat-components.md), [docs for the agent](developer-guide/guide/34-ai-docs.md), [publish](developer-guide/guide/35-ship.md), [sharp edges](developer-guide/guide/36-sharp-edges.md)
+| `pnpm build` | Build libraries, the host, CLI, guide and plugins |
+| `pnpm typecheck` | Check TypeScript across the workspace |
+| `pnpm lint` | Enforce plugin boundaries, contracts and manifest rules with no warnings |
+| `pnpm test` | Run ESLint regressions, release tests, package tests and integration tests |
+| `pnpm test:integration` | Exercise real plugin compositions with isolated data after a build |
+| `pnpm test:ui` | Open Main in local Chrome or Chromium and test navigation, screen pairing, delivery and graph attachments |
+| `pnpm pack:main artifacts/my-release --lock` | Pack the local runtime and pin third-party dependencies in a new directory |
+| `pnpm stage:main artifacts/my-release ~/my-plaios-profile` | Install a new isolated profile from those tarballs |
+| `pnpm plaios` | Configure or start a registry-backed project |
+| `pnpm landing:dev` | Run the project landing page |
 
 ## Working with the submodules
 
-```bash
-git submodule update --init --recursive        # after a plain clone
-git submodule update --remote                  # pull the latest of both
-```
-
-A change inside `packages/` or `app-dynamic/` is committed and pushed in that submodule first, then the new pointer is committed here:
-
-```bash
-cd packages && git checkout main && git commit -am "..." && git push && cd ..
-git add packages && git commit -m "Bump packages"
-```
-
-## Commands
-
-| Command | What it does |
-| --- | --- |
-| `pnpm build` | Build every package in the workspace |
-| `pnpm test` | Run every package's tests |
-| `pnpm typecheck` | Type-check everything |
-| `pnpm plaios create` | Scaffold a plugin into `packages/` |
-| `pnpm plaios` | First run: terminal setup. Then: install the configured plugins and start the host on :3100 |
-| `pnpm plaios init` | Redo the setup (AI, channels, tools, keys) |
-| `pnpm landing:dev` | Run the app-dynamic landing page |
+The host and packages are separate repositories within one pnpm workspace. A coordinated Git release records the changes in [plaios-app](https://github.com/ChomasDev/plaios-app) and [plaios-packages](https://github.com/ChomasDev/plaios-packages), then records the matching submodule commits in the parent. Check all three working trees before updating a checkout. An uncommitted parent diff alone does not include edits inside a submodule.

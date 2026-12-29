@@ -1,21 +1,30 @@
 ---
 id: sharp-edges
 part: Superpowers
-title: Sharp edges, honestly
-tagline: Everything the code does that you might not expect. Read it once, save a day.
+title: Sharp edges and recovery
+tagline: Check these failure modes before calling a plugin ready.
 ---
-Every system has corners. Here are ours, straight from the source, so none of them surprises you in production.
+Use these symptoms to find the smallest fix. Preserve the failing case as a test.
 
-- **`initialize()` is never called.** It is in the `Capability` type, but the host does not call it. Set up lazily on first use.
-- **Only `startup.when: manual` does anything.** It keeps an interface out of a Store install. `always` and `ifConfigured` behave the same today.
-- **`surfaces`, `permissions` and a yaml `capability:` block are ignored.** The capability manifest that counts is the one on your class.
-- **Values typed on the page beat coercion.** A `number` saved as `"10"` arrives as a string. Coerce in your constructor.
-- **A reload rebuilds everything.** Saving any config, installing, toggling: every component gets `close()` (or `stop()`) and is constructed again. Keep no state you cannot rebuild, and release every port and timer in `close`/`stop`.
-- **Shared instances keep the first options.** Interfaces sharing a `className` share one object, constructed with the first interface's options.
-- **One memory, one orchestrator, one agent loop.** Only the first of each is used. A second one is silently ignored.
-- **`outputChannel` must exist.** An orchestrator naming a missing output fails the whole turn.
-- **Bridge data must be plain.** Class instances and cycles in `microfrontendData()` turn into `undefined` on the way to the browser.
-- **Chat components need a data bridge.** No `microfrontendData()`, no chat components, even if `uiComponents()` returns some.
-- **Strict schemas.** Tool schemas go to the model in strict mode: list every property in `required` and use `null` for "not given".
+| Symptom | Check |
+|---|---|
+| The constructor has no service | Check [required and optional](#injection), the actual option name, provider availability and load order. A missing required service prevents activation. |
+| A paired output or action lost its session | Pair the same package, entry and class with `required: [input]`. Choose `inputInstance` for several matching inputs. An identical class name alone is insufficient. |
+| A disabled action is still visible | Give one [linked adapter](#input) matching declarations on all roles. Verify registration belongs to the action and teardown happens once. |
+| A publication fails after the chat completes | Admit the job during the owner request with [AssetJobs](#assets). Await its work, persist the provider handle and honor cancellation. |
+| An attachment retry needs another approval | The [gate](#approvals) checks the ordered image bytes. Reattach exactly the approved images. |
+| The instance fails before construction | Check the named export, reserved config keys, allowed environment names and normalized [database namespace](#database). |
+| Tool lookup works but execution fails | A descriptor from the discovery index is inert. Use the scoped [catalog](#discovery) in an allowed context. A stale component, finished turn or guest policy can reject a call. |
+| Approval seems to have disappeared | Confirm the owner, tool, version, exact arguments and deadline. A grant is [single-use](#approvals) even when execution fails. |
+| A plugin cannot see remembered data | Verify trusted identity, channel, session, namespace, kind and limits. Never remove filters to make a test pass. |
+| A background check repeats a change | Inspect durable checkpoints and idempotency. An uncertain operation needs verification before more work. |
+| Two displays look eligible | Narrow the binding. A [companion screen](#output-video) requires exactly one match. Acknowledgement timeout means unconfirmed. |
+| Main shows an unavailable summary | Keep [mainSummary](#main-directory) small, owner-scoped and read-only. Check timeout, schema and recursion. |
+| The standalone page fails | Check the encoded instance id, Main, `webPort` conflicts and the actual web export. A healthy listener alone cannot establish page health. |
+| A chat card is missing | Check the enabled web entry, host [OpenUI declaration](#chat-components), unique names and matching `openui` renderer. Only data-backed cards need a bridge. |
+| A Canvas widget is missing | Check the [explicit opt-in](#canvas) and exact named export. `scene` requires `Scene` and `chat` requires `Chat`. |
+| An old prediction cannot be opened | Verify the trusted host owner and the instance's persistent owner binding. Preserve the previous database. Use a fresh namespace for a different owner. |
+| A voice request cannot show a card | Verify the [voice adapter](#voice), current owner utterance, catalog access, room and receiver binding. A guest or stale utterance must fail. |
+| Reload leaves a port or timer active | Make cleanup idempotent and settle pending work. Do not rely on `initialize()` for essential capability setup. Use output `open()` and input `start()` as appropriate. |
 
-> **Tip** Found an edge that is not here? It is a bug in the guide or in the host. Both are worth a pull request.
+Use one active memory, database, discovery, agent and orchestrator. Avoid duplicate gates. A configured approval gate that cannot be resolved safely blocks execution. Check startup diagnostics and [validate the archive](#ship) before release.

@@ -2,33 +2,16 @@
 id: why
 part: Start here
 title: Plugins all the way down
-tagline: There is no core you are not allowed to replace.
+tagline: Replace the parts behind a contract while the host keeps control of the wiring.
 ---
-Most agent frameworks give you a brain and let you bolt tools onto it.
+A model, a memory store, a router and a Telegram adapter can all be PLAIOS plugins. Each package describes its interfaces in `agent-os.package.yaml`. The host loads the selected implementations and connects them through public contracts.
 
-PLAIOS does the opposite.
+Suppose you're building a morning briefing. You need to know about failing checks and pending missions. Do you need to open GitHub Guardian's tables, run Mission Control or load their dashboards? No. Declare `main`, read the owner's compact summaries and compose a private briefing. Both plugins can change their storage tomorrow and your briefing still works.
 
-**There is no brain.** There is a host that loads packages, hands each one the others it asked for, and gets out of the way. The model is a package. The memory is a package. The thing that decides which tools to use is a package. Even the chat you are reading this in sits on the same contracts you are about to use.
+## Three rules that make this possible
 
-That changes what "writing a plugin" means.
+- **Implement the role.** Import the interface from `@plaios/core/domain`. A package can serve several roles. Each registered class declares all the contracts it implements and each interface has a [page](#pages).
+- **Ask for the services you use.** Declare them under `required` or `optional` on the consuming interface. The host chooses the implementations. No plugin imports another plugin.
+- **Respect the caller.** The host owns identity, routing, capability registration and policy. Your plugin validates its inputs, limits access to the caller's data and reports only what it verified. Install trusted code. These [boundaries](#boundaries) provide no operating-system sandbox.
 
-You are not writing an extension to someone else's agent. You are writing **a part of the operating system**, on equal footing with every part that shipped with it.
-
-## Three ideas that make it work
-
-- **Contracts, not conventions.** Every kind of component is a TypeScript interface in `@plaios/core/domain`. If your class satisfies it, the host can run it. No base classes, no decorators, no registration calls.
-- **Wiring is declared, not coded.** Your `agent-os.package.yaml` says what you are (`kind: input`) and what you need (`required: [system2]`). The host builds your constructor options from that. You never import another plugin.
-- **Every part has a face.** Each interface ships a page microfrontend, and capabilities can teach the model to draw live components right inside its answers.
-
-## What you will be able to do by the end
-
-- Bring messages in from anywhere: a webhook, a mailbox, a sensor, a cron line.
-- Give the agent a new power, with typed inputs it cannot get wrong.
-- Store your own tables in a database the host scoped just for you.
-- Show a page in Build, and cards the model can place in the chat.
-- Swap the memory, the router or the model for your own.
-- Publish it, and install it from the Store with one click.
-
-> **Tip** Every signature in this guide is copied from the real source. When the guide and the code disagree, the code wins, and the guide has a bug worth reporting.
-
-Start with [One message, start to finish](#journey). It is the map everything else hangs on.
+Start with [one message](#journey), explore [the map](#dg-map-title), or choose a real implementation in the [plugin index](#plugins). If you are generating code, follow the [generator checklist](#generator) before you scaffold.

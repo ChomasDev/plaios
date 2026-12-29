@@ -60,17 +60,23 @@ export function slug(text: string): string {
 }
 
 function CodeBlock({ language, title, code }: { language?: string; title?: string; code: string }) {
-  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<"Copy" | "Copied" | "Select manually">("Copy");
   const copy = async () => {
-    await navigator.clipboard?.writeText(code).catch(() => undefined);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1400);
+    try {
+      await navigator.clipboard.writeText(code);
+      setStatus("Copied");
+    } catch {
+      setStatus("Select manually");
+    }
+
+    setTimeout(() => setStatus("Copy"), 2000);
   };
   return <figure className="dg-code">
     <figcaption>
       <span>{title ?? language ?? "code"}</span>
-      <button type="button" onClick={() => void copy()} aria-label="Copy code" className="dg-copy">
-        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}{copied ? "Copied" : "Copy"}
+      <button type="button" onClick={() => void copy()} aria-live="polite" className="dg-copy">
+        {status === "Copied" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+        {status}
       </button>
     </figcaption>
     <pre><code>{code}</code></pre>
@@ -111,9 +117,19 @@ function inline(text: string): ReactNode {
   });
 }
 
+/** Leave Main's routing hash intact while moving keyboard focus with the reader. */
+export function openSection(id: string) {
+  const section = document.getElementById(id);
+  if (!section) return;
+
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  section.focus({ preventScroll: true });
+  section.scrollIntoView({ behavior: reduced ? "instant" : "smooth", block: "start" });
+}
+
 /** In-guide anchors (`#memory`) scroll; http(s) links open a new tab; anything else stays text. */
 function Link({ label, href }: { label: string; href: string }) {
-  if (href.startsWith("#")) return <a href={href} onClick={(event) => { event.preventDefault(); document.getElementById(href.slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" }); }} className="dg-link">{label}</a>;
+  if (href.startsWith("#")) return <a href={href} onClick={(event) => { event.preventDefault(); openSection(href.slice(1)); }} className="dg-link">{label}</a>;
   if (!/^https?:\/\//i.test(href)) return <>{label}</>;
   return <a href={href} target="_blank" rel="noreferrer noopener" className="dg-link">{label}</a>;
 }

@@ -1,70 +1,82 @@
 ---
 id: orchestrator
 part: The components
-title: Orchestrators
-tagline: The decision before the thinking: which tools, which destination, what to remember.
+title: Orchestrators and efficient routing
+tagline: Route the current request with a bounded tool list, the right channel and the least work needed.
 kinds: orchestrator
 ---
-The orchestrator sees the message once, before the agent loop, and writes the plan. A great orchestrator makes a cheap model feel brilliant, because the model only ever sees the five tools that matter.
-
-## The contract
+The orchestrator returns a decision. It sees [OutputTarget](#output) descriptors and [capability manifests](#discovery). It has no reason to hold a transport or execute a tool. Declare `required: [discovery, system2]` for a model-backed router. Jev also declares `optional: [system1, memory]`.
 
 ```ts @plaios/core/domain
 export interface Orchestrator {
   orchestrate(
     message: InputMessage,
-    outputs: readonly OutputInterface[],
+    outputs: readonly OutputTarget[],
     options?: OrchestratorOptions,
   ): Promise<OrchestrationDecision>;
   proposeMemory?(message: InputMessage, options?: OrchestratorOptions): Promise<readonly MemoryProposal[]>;
 }
 
 export interface OrchestrationDecision {
-  capabilityIds: readonly string[];      // what the agent loop may use
-  outputChannel: OutputChannel;          // must be one of `outputs`
-  additionalOutputs?: readonly { outputChannel: OutputChannel; content: "response" | "text"; text?: string }[];
+  capabilityIds: readonly string[];
+  outputChannel: OutputChannel;
+  additionalOutputs?: readonly AdditionalOrchestrationOutput[];
   memoryProposals?: readonly MemoryProposal[];
-  deferMemoryProposal?: boolean;         // call proposeMemory after replying
-  bypassModel?: boolean;                 // let a `direct` capability answer alone
+  deferMemoryProposal?: boolean;
+  bypassModel?: boolean;
+  directText?: string;
+  modelTier?: "economy" | "standard";
   reason?: string;
 }
-
-export type MemoryProposal =
-  | { operation: "remember"; kind: MemoryKind; content: unknown; reason: string; confidence?: number; factDate?: Date }
-  | { operation: "forget"; memoryId: string; reason: string };
 ```
 
-## What you are given
+## Choose a path
 
-Orchestrators always receive `model` (the System 2 instance) and `capabilityDiscovery` in their options, without asking. Add `system1` by declaring it:
+| Example | Decision |
+|---|---|
+| “Che ore sono?” in the configured time zone | Jev can return `directText` with an empty capability list. No tool or generative model is needed. |
+| One exact, supported device state read | Select just the matching capability with `bypassModel: true`. The [agent](#agent) still invokes it through the authorized catalog. |
+| “Summarize: …” followed by a short inline passage | Jev can request `modelTier: "economy"` for a simple same-channel summary of at most 2,000 characters with no tools or memory proposal. |
+| “Check the lights, then send the shopping list” | Use normal routing and generation. Validate both capability ids and recipients. |
 
-```yaml agent-os.package.yaml
-    kind: orchestrator
-    optional: [system1]   # options.system1, when one is installed
-```
+A local read requires exactly one match, both `direct` and `direct-read` tags, a pure `canHandleReadOnly(text)` and no `execution.requiresApproval`. Stay on the normal route for ambiguity, attachments, forwarding, proactive work, protocol expansions or a different destination. Guests follow their own [closed path](#input). The host verifies the exact text at execution. A shortcut never grants permission.
 
-## The two shipped strategies
+## Keep selection cheap
 
-- **Default orchestrator**: one forced function call to the main model (`route_agent_message`) with every capability's id, name, description and tags. Accurate, about one model round trip.
-- **Jev orchestrator**: asks System 1 one yes/no question per capability plus `memory`, `multiStep` and `output`, keeps everything scoring 0.5 or more, and sets `bypassModel` when one `direct` capability scores 0.7 or more on a single-step request. Fast, and it falls back to System 2 when System 1 fails.
+Route on the current request in `metadata.originalText` when available. `message.text` may include supporting history. The default router uses a System 2 function call named `route_agent_message`. Jev tries typed System 1 questions first and can fall back to System 2. Respect cancellation before any fallback.
 
-## A tiny one to learn from
+With at least 24 tools, Jev asks discovery for a shortlist. `routingCandidateLimit` defaults to 8 and accepts 1–24. A short follow-up can use the preceding user message to fill spare slots. A compact list of remaining ids and tool names can recover one missed tool without sending every schema. Validate all ids against the catalog and honor `maxCapabilities`. Leave recovered tools on the normal path.
+
+## A minimal same-channel router
+
+This example declares only `required: [discovery]`. The host handles guest restrictions and delivery. Keep routing and execution separate.
 
 ```ts src/orchestrator.ts
-import type { CapabilityDiscovery, InputMessage, OrchestrationDecision, Orchestrator, OutputInterface } from "@plaios/core/domain";
+import type {
+  CapabilityCatalog,
+  InputMessage,
+  Orchestrator,
+  OrchestratorOptions,
+  OutputTarget,
+} from "@plaios/core/domain";
 
 export class KeywordOrchestrator implements Orchestrator {
-  constructor(private readonly options: { capabilityDiscovery: CapabilityDiscovery }) {}
+  constructor(private readonly options: { capabilityDiscovery: CapabilityCatalog }) {}
 
-  async orchestrate(message: InputMessage, outputs: readonly OutputInterface[]): Promise<OrchestrationDecision> {
+  async orchestrate(message: InputMessage, outputs: readonly OutputTarget[], options?: OrchestratorOptions) {
+    const reply = outputs.find((output) => output.channel === message.channel);
+    if (!reply) {
+      throw new Error("No matching output");
+    }
+
+    options?.signal?.throwIfAborted();
     const text = String(message.metadata?.originalText ?? message.text);
     const found = await this.options.capabilityDiscovery.discover({ text, limit: 8 });
-    const reply = outputs.find((output) => output.channel === message.channel) ?? outputs[0]!;
-    return { capabilityIds: found.map((capability) => capability.id), outputChannel: reply.channel, reason: "keyword match" };
+    options?.signal?.throwIfAborted();
+
+    return { capabilityIds: found.map((tool) => tool.id), outputChannel: reply.channel };
   }
 }
 ```
 
-> **Tip** Route on `metadata.originalText`. By the time you run, `message.text` also contains the memory and history blocks, which will confuse keyword matching.
-
-> **Careful** `outputChannel` must exist. When unsure, fall back to the output whose `channel` equals `message.channel`, then to `outputs[0]`. Never invent a channel.
+Use `additionalOutputs` for a requested copy (`content: "response"`) or a fixed acknowledgement (`content: "text"` and `text`). Validate each channel. Keep [companion displays](#output-video) separate. For durable facts, `deferMemoryProposal` lets the host call `proposeMemory` after delivery. Test no match, duplicate matches, an absent model, a cancelled call and an unavailable output.

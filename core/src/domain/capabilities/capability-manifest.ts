@@ -14,6 +14,14 @@ export interface CapabilityManifest {
   execution?: {
     timeoutMs?: number;
     idempotent?: boolean;
+    /** Mixed capabilities can opt in only the named values of input.action. */
+    idempotentActions?: readonly string[];
+    /** The host must refuse execution without a configured gate when required. */
+    requiresApproval?: boolean;
+    /** Require approval by default, except for exact, public read operations. */
+    approvalUnless?: { field: "action" | "operation"; values: readonly string[] };
+    /** Require the configured owner's authenticated identity even for reads. */
+    ownerOnly?: boolean;
   };
   examples?: ReadonlyArray<{
     request: string;

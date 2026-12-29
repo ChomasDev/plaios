@@ -1,4 +1,4 @@
-import type { AIProcessResult } from "../ai/ai-provider.js";
+import type { AIProcessResult, ModelUsage } from "../ai/ai-provider.js";
 import type { InputMessage } from "../input/input-interface.js";
 
 interface AgentLoopEventBase {
@@ -54,6 +54,8 @@ export interface AgentLoopOptions {
    */
   capabilityIds: readonly string[];
   stream: boolean;
+  modelTier?: "economy" | "standard";
+  onUsage?: (usage: ModelUsage) => void;
   signal?: AbortSignal;
   onEvent?: AgentLoopEventHandler;
   /**

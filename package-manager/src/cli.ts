@@ -47,13 +47,14 @@ Run \`plaios start --help\` for start options.`);
 }
 
 function printCreateHelp(): void {
-  console.log(`Create an PLAIOS plugin package.
+  console.log(`Create a PLAIOS plugin package.
 
 Usage:
   plaios create
   plaios create action browser
-  plaios create input,output telegram
-  plaios create --kind ai --kind memory --name assistant --yes
+  plaios create input,output inbox
+  plaios create events,context,approvals safeguards --yes
+  plaios create --kind system2 --kind memory --name assistant --yes
 
 Options:
   -k, --kind <kind>   Interface kind; repeat or use commas
@@ -104,14 +105,16 @@ export function parseCreateArguments(argv: readonly string[]): CreateArguments {
     }
   }
 
-  if (positionals.length > 2) {
-    throw new Error(`Unexpected argument: ${positionals[2]}`);
+  if (parsed.kinds.length === 0 && positionals.length > 0) {
+    parsed.kinds.push(positionals.shift()!);
   }
 
-  if (parsed.kinds.length === 0 && positionals[0]) {
-    parsed.kinds.push(positionals[0]);
+  parsed.name ??= positionals.shift();
+
+  if (positionals.length > 0) {
+    throw new Error(`Unexpected argument: ${positionals[0]}`);
   }
-  parsed.name ??= positionals[1];
+
   return parsed;
 }
 
@@ -119,6 +122,7 @@ export function parsePluginKinds(values: readonly string[]): PluginKind[] {
   const tokens = values
     .flatMap((value) => value.split(","))
     .map((value) => value.trim().toLowerCase())
+    .map((kind) => kind === "ai" ? "system2" : kind)
     .filter(Boolean);
   const kinds: PluginKind[] = [];
 
@@ -238,9 +242,10 @@ ${exports}
 
 Next:
   1. Run pnpm install
-  2. Implement the runtime TODOs in ${createdPath}/src/*.ts
+  2. Review the runtime defaults in ${createdPath}/src/*.ts
   3. Customize each interface screen in ${createdPath}/web/*/index.tsx
-  4. Run pnpm --filter ${created.packageName} typecheck`);
+  4. Run pnpm --filter ${created.packageName} lint
+  5. Run pnpm --filter ${created.packageName} build`);
   } finally {
     readline.close();
   }
@@ -299,12 +304,15 @@ export async function main(
   throw new Error(`Unknown command: ${command}`);
 }
 
-const isEntrypoint =
-  process.argv[1] &&
-  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isEntrypoint) {
-  main().catch((error: unknown) => {
+export async function runCli(): Promise<void> {
+  try {
+    await main();
+  } catch (error) {
     console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
-  });
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  void runCli();
 }

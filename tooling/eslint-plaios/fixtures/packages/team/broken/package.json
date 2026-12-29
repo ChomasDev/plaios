@@ -1,0 +1,5 @@
+{
+  "name": "@example/broken",
+  "type": "module",
+  "main": "./dist/src/index.js"
+}

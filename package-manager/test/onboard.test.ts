@@ -1,7 +1,25 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import test from "node:test";
-
-import { AI_CHOICES, BUILT_IN, CHANNELS, DATABASES, ENVIRONMENTS, TOOLS, addEnvPlaceholders, buildOnboardingConfig, declaredFeatures, mergeCatalog, mergeEnv } from "../src/onboard.js";
+import { parseDynamicAppConfig } from "@plaios/app-dynamic";
+import {
+  AI_CHOICES,
+  BUILT_IN,
+  CHANNELS,
+  DATABASES,
+  ENVIRONMENTS,
+  TOOLS,
+  addEnvPlaceholders,
+  buildOnboardingConfig,
+  declaredFeatures,
+  discoverCatalog,
+  discoverWorkspaceFeatures,
+  mergeCatalog,
+  mergeEnv,
+  registryPackages,
+} from "../src/onboard.js";
 
 test("builds a config with the base graph plus the picked features", () => {
   const config = buildOnboardingConfig("http://localhost:4873", [AI_CHOICES[0]!, ENVIRONMENTS[0]!, DATABASES[0]!, TOOLS[0]!]);
@@ -58,4 +76,104 @@ test("a package's own entries replace its built-in ones and new packages are add
   assert.deepEqual(catalog.ai.map((feature) => feature.label), [AI_CHOICES[0]!.label, AI_CHOICES[1]!.label, "Claude"]);
   assert.equal(catalog.channel.length, CHANNELS.length + 1);
   assert.deepEqual(mergeCatalog(new Map()), BUILT_IN);
+});
+
+test("malformed declarations cannot redirect installation or downgrade secret prompts", () => {
+  const component = { interface: "guard.approvals", instanceId: "approvals:main" };
+  const entry = { step: "tool", label: "Guard", components: [component] };
+  const metadata = { plaios: { setup: [
+    { ...entry, components: [{ ...component, interface: "" }] },
+    { ...entry, components: [{ ...component, instanceId: " approvals:main" }] },
+    { ...entry, secrets: [{ env: "KEY", question: "Key", secret: "true" }] },
+    { ...entry, components: [{ ...component, package: "other", version: "link:../other" }] },
+  ] } };
+
+  assert.equal(declaredFeatures("../guard", metadata), undefined);
+  const features = declaredFeatures("@acme/guard", metadata)!;
+
+  assert.equal(features.length, 1);
+  assert.equal(features[0]!.components[0]!.package, "@acme/guard");
+  assert.equal(features[0]!.components[0]!.version, "latest");
+});
+
+test("create and setup keep local providers together without requiring a registry copy", async (t) => {
+  const root = await mkdtemp(join(import.meta.dirname, "workspace-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  await mkdir(join(root, "core"));
+  await writeFile(join(root, "core/package.json"), "{}");
+  await writeFile(join(root, "pnpm-workspace.yaml"), "packages: ['packages/*', 'packages/*/*']");
+
+  const cli = resolve(import.meta.dirname, "../src/cli.js");
+  execFileSync(process.execPath, [
+    cli, "create", "events,context,approvals", "guard", "--yes",
+  ], { cwd: root });
+  execFileSync(process.execPath, [cli, "create", "-k", "context", "123", "--yes"], { cwd: root });
+
+  await mkdir(join(root, "packages/team"));
+  await rename(join(root, "packages/123"), join(root, "packages/team/notes"));
+  await mkdir(join(root, "packages/broken"));
+  await writeFile(join(root, "packages/broken/agent-os.package.yaml"), "");
+  await writeFile(join(root, "packages/broken/package.json"), "{");
+
+  const configRoot = join(root, "configs");
+  const workspace = await discoverWorkspaceFeatures(configRoot);
+  const offline = mergeCatalog(workspace);
+  const guard = offline.tool.find((feature) => feature.label === "Guard")!;
+  const notes = offline.tool.find((feature) => feature.label === "Plugin123")!;
+
+  assert.equal(workspace.size, 2);
+  assert.deepEqual(guard.components.map((item) => item.interface), [
+    "guard.events",
+    "guard.context",
+    "guard.approvals",
+  ]);
+  assert.deepEqual(guard.components.map((item) => item.instanceId), [
+    "events:main",
+    "context:guard",
+    "approvals:main",
+  ]);
+  assert.equal(notes.components[0]?.version, "link:../../../packages/team/notes");
+
+  const registry = "https://registry.example.com";
+  const calls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string | URL) => {
+    calls.push(String(url));
+
+    if (calls.length === 1) {
+      return Response.json({ objects: [
+        { package: { name: "@plaios/guard" } },
+        { package: { name: "@other/search" } },
+      ] });
+    }
+
+    return Response.json({
+      "dist-tags": { latest: "1.0.0" },
+      versions: {
+        "1.0.0": {
+          plaios: { setup: [{
+            step: "tool",
+            label: "Search",
+            components: [{ interface: "search.action", instanceId: "action:search" }],
+          }] },
+        },
+      },
+    });
+  });
+
+  const catalog = await discoverCatalog(registry, workspace);
+  const search = catalog.tool.find((feature) => feature.label === "Search")!;
+  const config = buildOnboardingConfig(registry, [guard, notes, search]);
+  const loaded = parseDynamicAppConfig(JSON.stringify(config));
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1], `${registry}/@other%2Fsearch`);
+  assert.equal(catalog.tool.filter((feature) => feature.label === "Guard").length, 1);
+  assert.deepEqual(registryPackages([...guard.components, ...search.components]), ["@other/search"]);
+
+  const linked = loaded.components.filter((item) => item.package === "@plaios/guard");
+  assert.equal(linked.length, 3);
+  assert.ok(linked.every((component) => component.version === "link:../../../packages/guard"));
+
+  assert.throws(() => buildOnboardingConfig(registry, [guard, guard]), /events:main/);
 });

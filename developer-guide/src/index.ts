@@ -5,47 +5,56 @@ import type {
   UIComponentSpec,
 } from "@plaios/core/domain";
 
-import { GUIDE } from "./guide/index.js";
+import { findChapter, GUIDE } from "./guide/index.js";
+import type { Chapter } from "./guide/chapter.js";
 
 export { GUIDE, PARTS } from "./guide/index.js";
 export type { Chapter, Part } from "./guide/chapter.js";
 
 export interface DeveloperGuideInput {
-  /** A chapter id, or null for the table of contents. */
+  /** A chapter id or interface kind, or null for the table of contents. */
   chapter: string | null;
 }
 
 export interface DeveloperGuideOutput {
   summary: string;
-  chapters?: Array<{ id: string; title: string; tagline: string }>;
+  chapters?: Array<Pick<Chapter, "id" | "title" | "tagline" | "kinds">>;
 }
 
 const manifest: CapabilityManifest = {
   id: "agent-os.developer-guide",
   version: "1.0.0",
   name: "read_developer_guide",
-  description: "Reads the PLAIOS developer guide: how to build a plugin of any kind (input, output, action, memory, orchestrator, agent loop, discovery, system 1/2, database, environment), the manifest, config and secrets, the scoped database, the page and chat UI, and publishing. Call it with chapter null for the contents, then with a chapter id.",
+  description: "Read the PLAIOS plugin authoring guide. Start generation with chapter generator for a checklist, template and validation commands. Use plugins for existing packages, a kind for its contract, or null for all chapters.",
   inputSchema: {
     type: "object",
     properties: {
-      chapter: { type: ["string", "null"], description: "Chapter id from the contents (e.g. \"input\", \"database\", \"chat-components\"), or null to list the chapters." },
+      chapter: {
+        type: ["string", "null"],
+        description: "Chapter id (generator, plugins, injection, main-directory, canvas, chat-components, voice, output-video, missions, learning…), interface kind (events, approvals, context…) or null for the index.",
+      },
     },
     required: ["chapter"],
     additionalProperties: false,
   },
-  tags: ["docs", "developer", "guide", "plugin", "package", "create", "build", "manifest", "capability", "how"],
+  tags: [
+    "docs", "developer", "guide", "plugin", "package", "create", "generate", "build",
+    "manifest", "capability", "contracts", "scaffold", "lint", "plaios", "canvas", "openui", "voice",
+  ],
   examples: [
+    { request: "Generate a new PLAIOS plugin", arguments: { chapter: "generator" } },
     { request: "How do I write a new input for PLAIOS?", arguments: { chapter: "input" } },
+    { request: "How do I offer an action on Canvas without loading a page?", arguments: { chapter: "canvas" } },
     { request: "What chapters does the developer guide have?", arguments: { chapter: null } },
   ],
   execution: { timeoutMs: 5_000, idempotent: true },
 };
 
-const DOCS = `Answers questions about building PLAIOS plugins from the official developer guide.
+const DOCS = `Read this guide to create, change or understand PLAIOS plugins. For an installed tool's usage, use read_capability_docs.
 
-**Use it** when the user wants to create, change or understand a plugin: a new input or output, a capability, memory, an orchestrator, how the manifest, config, database, page or chat components work, or how to publish. **Don't use it** for questions about the user's own data or devices.
+Start a generator with \`{"chapter":"generator"}\`. Read the linked chapters for the package, constructor, boundaries and each kind before writing code. Use \`{"chapter":"quickstart"}\` for a tested example and \`{"chapter":"ship"}\` for validation. Never skip a failed check or assume permission to publish.
 
-**How**: call \`{"chapter":null}\` once to see the chapters, then read the one or two that match, e.g. \`{"chapter":"action"}\` or \`{"chapter":"database"}\`. Quote the guide's code faithfully: the signatures in it are the real contracts. The guide also has its own page in Build, which you can point the user to.`;
+Use \`{"chapter":null}\` for the index. A chapter id or kind opens its Markdown. For example, read events, approvals, context, main-directory, canvas, chat-components, voice, output-video, missions, learning or plugins. The same chapters appear on the Developer Guide page.`;
 
 export class DeveloperGuideCapability implements Capability<DeveloperGuideInput, DeveloperGuideOutput> {
   readonly manifest = manifest;
@@ -59,15 +68,50 @@ export class DeveloperGuideCapability implements Capability<DeveloperGuideInput,
   }
 
   async execute(input: DeveloperGuideInput): Promise<CapabilityResult<DeveloperGuideOutput>> {
-    const contents = GUIDE.map(({ id, title, tagline }) => ({ id, title, tagline }));
+    if (!input || (input.chapter !== null && typeof input.chapter !== "string") ||
+        !Object.hasOwn(input, "chapter") || Object.keys(input).length !== 1) {
+      return {
+        success: false,
+        error: {
+          code: "INVALID_INPUT",
+          message: "Pass only chapter, a chapter id, interface kind or null.",
+          retryable: false,
+        },
+      };
+    }
+
     const id = input.chapter?.trim();
     if (!id) {
-      return { success: true, data: { summary: `The guide has ${GUIDE.length} chapters:\n${contents.map((chapter) => `- ${chapter.id}: ${chapter.title} (${chapter.tagline})`).join("\n")}`, chapters: contents } };
+      const chapters = GUIDE.map(({ id, title, tagline, kinds }) => ({
+        id,
+        title,
+        tagline,
+        ...(kinds && { kinds: [...kinds] }),
+      }));
+      const lines = chapters.map(({ id, title, tagline, kinds }) => {
+        const aliases = kinds && !kinds.some((kind) => kind === id) ? ` (${kinds.join(", ")})` : "";
+
+        return `- ${id}${aliases} — ${title}. ${tagline}`;
+      });
+      const summary = `The guide has ${chapters.length} chapters. Start plugin generation with generator.\n${lines.join("\n")}`;
+
+      return { success: true, data: { summary, chapters } };
     }
-    const chapter = GUIDE.find((candidate) => candidate.id === id || candidate.kinds?.includes(id));
+
+    const chapter = findChapter(id);
     if (!chapter) {
-      return { success: false, error: { code: "UNKNOWN_CHAPTER", message: `No chapter "${id}". Chapters: ${contents.map((item) => item.id).join(", ")}`, retryable: false } };
+      return {
+        success: false,
+        error: {
+          code: "UNKNOWN_CHAPTER",
+          message: `Unknown chapter. Choose one of ${GUIDE.map((item) => item.id).join(", ")}.`,
+          retryable: false,
+        },
+      };
     }
-    return { success: true, data: { summary: `# ${chapter.title}\n_${chapter.tagline}_\n\n${chapter.markdown.trim()}` } };
+
+    const summary = `# ${chapter.title}\n_${chapter.tagline}_\n\n${chapter.markdown.trim()}`;
+
+    return { success: true, data: { summary } };
   }
 }

@@ -2,78 +2,64 @@
 id: action
 part: The components
 title: Capabilities and actions
-tagline: Give the agent a new power, with inputs it cannot get wrong.
+tagline: A typed operation with a strict schema, a policy and a result the caller can verify.
 kinds: action
 ---
-A capability is a typed function the model can call. Home Assistant, SSH, web search, cron management and memory retrieval are all capabilities. It's where most plugins start, and where most of the magic happens.
-
-## The contract
+An `action` implements `Capability`. Another role can implement it too. For example, Mission Control is an input and the `missions.manage` capability. The host registers the capability. No plugin registers itself.
 
 ```ts @plaios/core/domain
 export interface Capability<TInput = unknown, TOutput = unknown> {
   readonly manifest: CapabilityManifest;
   initialize?(): Promise<void>;
+  canHandleReadOnly?(text: string): boolean;
   execute(input: TInput, context: CapabilityExecutionContext): Promise<CapabilityResult<TOutput>>;
-  /** Chat components the model may write into an answer. [] when none. */
   uiComponents(): readonly UIComponentSpec[];
-  /** Markdown the agent reads on demand before using you. */
   docs(): string;
 }
 
-export interface CapabilityManifest {
-  id: string;                   // stable id, e.g. "web.search"
-  name: string;                 // the function name the model sees: search_web
-  description: string;          // when to use it, in one or two sentences
-  inputSchema: JsonSchema;      // strict JSON Schema for the arguments
-  version?: string;
-  outputSchema?: JsonSchema;
-  permissions?: readonly string[];
-  tags?: readonly string[];     // keywords discovery matches on
-  execution?: { timeoutMs?: number; idempotent?: boolean };
-  examples?: ReadonlyArray<{ request: string; arguments?: unknown }>;
+export interface CapabilityExecutionContext {
+  runId: string;
+  callId: string;
+  sessionId?: string;
+  userId?: string;
+  startedAt: Date;
+  signal?: AbortSignal;
+  attachments?: AttachmentReader;
+  metadata?: Readonly<Record<string, unknown>>;
 }
 
 export type CapabilityResult<T = unknown> =
   | { success: true; data: T }
   | { success: false; error: { code: string; message: string; retryable?: boolean; details?: unknown } };
-
-export interface CapabilityExecutionContext {
-  runId: string; callId: string;
-  sessionId?: string; userId?: string;
-  startedAt: Date;
-  signal?: AbortSignal;          // pass it to fetch: cancelled turns stop your work
-  metadata?: Readonly<Record<string, unknown>>;
-}
 ```
 
-## Who reads what
+## Write a runtime manifest
 
-Each field of your manifest has exactly one audience. Write each for that reader:
+The [complete example](#quickstart) shows the required fields. Choose a stable `id`, a unique provider-safe function `name`, a precise `description` and a strict object `inputSchema`. Require every property, use nullable values where needed and set `additionalProperties: false`, including nested objects. Validate again at execution. Keep `version` stable until the tool contract changes. The manifest also supports `outputSchema`, `permissions`, `tags`, `examples` and `execution`.
 
-| Field | Read by | Write it as |
-|---|---|---|
-| `name`, `description`, `tags` | the orchestrator, to pick tools | "Use it when..." plus every word a user might say |
-| `name`, `description`, `inputSchema` | the model, as a function definition | precise argument descriptions with an example |
-| `tags`, `examples` | discovery, for keyword search | synonyms, other languages, nouns |
-| `docs()` | the model, **on demand**, via `read_capability_docs` | the manual: when not to use it, limits, examples |
-| `uiComponents()` | the model, in the web chat prompt | see [Chat components](#chat-components) |
+| Field | How to use it |
+|---|---|
+| `tags`, `examples` | Give [discovery](#discovery) useful search terms and realistic arguments. |
+| `execution.timeoutMs` | State a bound. Enforce timeouts in your I/O and pass `context.signal`. |
+| `execution.idempotent` | Set true only when every operation can be safely repeated. |
+| `execution.idempotentActions` | List exact safe values of `input.action` for mixed tools. Personal Lists uses `["list","show"]`. Adding or removing an item stays outside that list. |
+| `execution.ownerOnly` | Require the configured owner's authenticated identity for every operation, including reads. |
+| `execution.approvalUnless` | Require approval except for exact named read operations. Set the `field` and `values` on the runtime manifest. |
+| `permissions: ["attachments.read"]` | Read the calling owner's [current images](#assets) through `context.attachments`. |
+| `execution.requiresApproval` | Set true for protected changes. Require the [host gate](#approvals) even on nested calls or retries. |
 
-## The result is a conversation
+Permissions and descriptions cannot authorize an operation. Never accept a caller identity, approval flag or target override as proof. Check the trusted context and resource ownership before reading or changing private data. A sensitive operation can require approval even if an earlier read was allowed.
 
-`data` goes back to the model as the function result. Make it **small and meaningful**:
+## Return a verifiable result
 
-- Return what the model needs to answer, not your raw API payload. A `summary` string is a gift.
-- Return `success: false` with a stable `code` and a human `message`. Set `retryable: true` only if trying again can actually help.
-- Never throw for expected failures. Throwing works, but the model gets a generic error instead of your helpful one.
+- Use small, cloneable data with stable fields. `lists.manage` returns `open` so [a mission](#missions) can compare `open.length` with zero. A concise `summary` helps a direct reply.
+- Return a stable error code and a safe message for expected failures. Mark a failure retryable only when another attempt is safe. Propagate pending or denied approvals without further work. Never return credentials, provider stacks or raw command logs.
+- Provide [docs()](#ai-docs) and [uiComponents()](#chat-components). Return `[]` when you have no chat components. Make essential setup safe on first use and release resources on close.
 
-## The direct path: skipping the model
+## Startup and shared transports
 
-If your capability can act on raw user text by itself (like the Jev Home Assistant action, which turns "spegni la luce in cucina" into a service call), tag it `direct`. When an orchestrator is confident only you are needed, it sets `bypassModel`, and the agent loop calls `execute` with the raw text and history, then returns your `summary` as the answer. A sub-second reply, no generative model involved.
+The host awaits `initialize()` on the enabled capability before it starts listening. Use it to prepare private storage or resume confirmed work. Clean up after partial startup. A [paired action](#injection) shares the transport instance with the input but owns tool registration separately. Disabling the action must remove the tool from discovery and keep ordinary replies working.
 
-## Being a capability without being an action
+## Direct execution
 
-The host registers **every** component instance that has a `manifest` and an `execute`, whatever its kind. The cron input and the graph memory are capabilities too. So if your memory, input or output would benefit from a tool ("list my scheduled jobs"), just implement `Capability` on the same class.
-
-> **Tip** Strict schemas need every property in `required`. Model "optional" as `type: ["string", "null"]` and treat `null` as "not given". Models handle this perfectly.
-
-> **Careful** The host never calls `initialize()` today. Do your setup lazily on the first `execute`, or in the constructor if it cannot fail.
+A tool tagged `direct` must understand `{ text, history? }` from the agent loop. Only opt into `direct-read` as well if a pure, conservative `canHandleReadOnly(text)` identifies a single unambiguous read. Recheck the request inside execution and refuse a change on the read path. Never treat a tag, a predicate or `metadata.bypassModel` as permission. See [efficient routing](#orchestrator) for the selection rules.

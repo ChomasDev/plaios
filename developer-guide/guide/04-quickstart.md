@@ -1,87 +1,113 @@
 ---
 id: quickstart
 part: Start here
-title: Your first plugin in five minutes
-tagline: From an empty folder to a tool the agent actually calls.
+title: Your first plugin
+tagline: Build and test a local weather tool with no credentials or external calls.
 ---
-Let's build a real capability: the agent will be able to tell you the weather.
+A forecast says 20 °C. What is that in Fahrenheit? This example gives the model exactly that operation.
 
-## 1. Scaffold it
+## 1. Scaffold a package
 
-From the repository root:
-
-```bash terminal
-plaios create action weather
+```bash workspace root
+pnpm plaios create action weather --yes
+pnpm install
 ```
 
-You get `packages/weather` with a manifest, a class named `WeatherCapability`, a page and a stylesheet. Valid kinds are `input`, `output`, `action`, `agent`, `orchestrator`, `discovery`, `database`, `memory`, `system1`, `system2`, `env`. You can scaffold several at once: `plaios create --kind input,output telegram-clone`.
+The creator writes `packages/weather`. Keep the generated TypeScript settings, `src/index.ts` re-export, page and styles. Use the [weather manifest](#anatomy). For a different project, the same CLI accepts `pnpm plaios create input,output inbox --yes` or `pnpm plaios create events,context,approvals safeguards --yes`. Review the declarations for each role. A scaffold is only a starting point.
 
-## 2. Give it a real job
+## 2. Replace the action
 
 ```ts src/action.ts
 import type {
-  Capability, CapabilityExecutionContext, CapabilityManifest, CapabilityResult,
-  Environment, UIComponentSpec,
+  Capability,
+  CapabilityExecutionContext,
+  CapabilityManifest,
+  CapabilityResult,
+  UIComponentSpec,
 } from "@plaios/core/domain";
 
-export interface WeatherInput { city: string; days: number | null }
-export interface WeatherOutput { summary: string; days: Array<{ date: string; high: number; low: number }> }
+type Reading = { celsius: number };
+type Forecast = { fahrenheit: number; summary: string };
 
-const manifest: CapabilityManifest = {
-  id: "weather.forecast",
-  version: "1.0.0",
-  name: "get_forecast",
-  description: "Gets the weather forecast for a city. Use it whenever the user asks about weather, rain or temperature.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      city: { type: "string", description: "City name, e.g. \"Treviso\"." },
-      days: { type: ["number", "null"], description: "1 to 7, or null for 3." },
+export class WeatherCapability implements Capability<Reading, Forecast> {
+  readonly manifest: CapabilityManifest = {
+    id: "weather.convert",
+    name: "convert_temperature",
+    version: "1.0.0",
+    description: "Convert a known outdoor Celsius temperature to Fahrenheit.",
+    tags: ["temperature", "weather", "celsius", "fahrenheit"],
+    inputSchema: {
+      type: "object",
+      properties: { celsius: { type: "number", minimum: -100, maximum: 100 } },
+      required: ["celsius"],
+      additionalProperties: false,
     },
-    required: ["city", "days"],
-    additionalProperties: false,
-  },
-  tags: ["weather", "forecast", "rain", "temperature", "meteo"],
-};
+    execution: { idempotent: true, timeoutMs: 1000 },
+    examples: [{ request: "What is 20 °C in °F?", arguments: { celsius: 20 } }],
+  };
 
-export class WeatherCapability implements Capability<WeatherInput, WeatherOutput> {
-  readonly manifest = manifest;
-  private readonly apiKey: string;
-
-  constructor(options: { env: Environment; apiKey?: string }) {
-    this.apiKey = options.apiKey ?? options.env.getRequired("WEATHER_API_KEY");
+  uiComponents(): readonly UIComponentSpec[] {
+    return [];
   }
-
-  uiComponents(): readonly UIComponentSpec[] { return []; }
 
   docs(): string {
-    return "Use for any weather question. Pass the city as the user wrote it. Days default to 3.";
+    return "Convert a known reading from -100 to 100 °C. Ask for the value if missing. This tool cannot fetch forecasts.";
   }
 
-  async execute(input: WeatherInput, context: CapabilityExecutionContext): Promise<CapabilityResult<WeatherOutput>> {
-    if (!input.city?.trim()) return { success: false, error: { code: "VALIDATION_ERROR", message: "city is required", retryable: false } };
-    const response = await fetch(`https://api.example.com/forecast?q=${encodeURIComponent(input.city)}&days=${input.days ?? 3}&key=${this.apiKey}`, { signal: context.signal });
-    if (!response.ok) return { success: false, error: { code: "WEATHER_FAILED", message: `Provider said ${response.status}`, retryable: true } };
-    const days = await response.json() as WeatherOutput["days"];
-    return { success: true, data: { summary: `${days.length} days for ${input.city}`, days } };
+  async execute(
+    input: Reading,
+    context: CapabilityExecutionContext,
+  ): Promise<CapabilityResult<Forecast>> {
+    context.signal?.throwIfAborted();
+
+    if (!input || !Object.hasOwn(input, "celsius") || Object.keys(input).length !== 1 ||
+        !Number.isFinite(input.celsius) || Math.abs(input.celsius) > 100) {
+      return {
+        success: false,
+        error: {
+          code: "INVALID_READING",
+          message: "Supply just celsius, a number from -100 to 100.",
+          retryable: false,
+        },
+      };
+    }
+
+    const fahrenheit = Number((input.celsius * 1.8 + 32).toFixed(1));
+
+    return { success: true, data: { fahrenheit, summary: `${fahrenheit} °F` } };
   }
 }
 ```
 
-> **Tip** Make every property `required` and use `null` for "not given". The agent loop sends tools to the model in strict mode, and strict schemas cannot have optional keys.
+The model sees the schema. Your code checks the value again because a caller can supply invalid data. This pure calculation needs no injected service. For a real provider, add a [secret field](#config), cap responses and timeouts, validate the response and forward cancellation.
 
-## 3. Build and publish
+## 3. Test the public entry
 
-```bash terminal
-cd packages/weather
-pnpm build
-pnpm publish --registry http://<your-registry>:4873
+Add `"test": "node --test test/*.test.mjs"` to the generated scripts. Run the build before this test.
+
+```js test/action.test.mjs
+import assert from "node:assert/strict";
+import test from "node:test";
+import { WeatherCapability } from "../dist/src/index.js";
+
+test("converts a reading and rejects invalid or extra input", async () => {
+  const tool = new WeatherCapability();
+  const context = { runId: "run", callId: "call", startedAt: new Date() };
+  const result = await tool.execute({ celsius: 20 }, context);
+
+  assert.deepEqual(result, { success: true, data: { fahrenheit: 68, summary: "68 °F" } });
+
+  for (const input of [null, {}, { celsius: "20" }, { celsius: 101 }, { celsius: 0, userId: "other" }]) {
+    const failure = await tool.execute(input, context);
+    assert.equal(failure.success, false);
+    assert.equal(failure.error.code, "INVALID_READING");
+  }
+
+  const signal = AbortSignal.abort();
+  await assert.rejects(tool.execute({ celsius: 0 }, { ...context, signal }), { name: "AbortError" });
+});
 ```
 
-## 4. Install it
+## 4. Check the package
 
-Open **Store**, find `weather`, press **Install**. The host installs the package, checks that its microfrontend resolves, adds a component to `plaios.yaml` with your config defaults, and reloads.
-
-Set `WEATHER_API_KEY` in `.env` (or on the component page), and ask the chat: *"Will it rain in Treviso tomorrow?"*
-
-That's it. No restart scripts, no code in the host, no prompt editing. The orchestrator finds you through your name, description and tags, and the agent loop calls you with typed arguments.
+Run every command in the [generator checklist](#generator) and verify the [archive](#ship). The generated package starts private. Local setup can select a linked package before publication. A successful test means the conversion works. Check discovery, the page and the installed host separately before reporting end-to-end success.

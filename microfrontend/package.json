@@ -1,6 +1,6 @@
 {
   "name": "@plaios/microfrontend",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "Shared contracts and shadcn-based UI for PLAIOS microfrontends",
   "private": false,
   "type": "module",
@@ -26,10 +26,6 @@
     "./lib/*": {
       "types": "./src/lib/*.ts",
       "import": "./dist/lib/*.js"
-    },
-    "./hooks/*": {
-      "types": "./src/hooks/*.ts",
-      "import": "./dist/hooks/*.js"
     },
     "./styles.css": "./src/styles/globals.css"
   },

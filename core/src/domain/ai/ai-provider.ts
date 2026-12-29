@@ -10,8 +10,17 @@ export interface AIModelSettings {
   timeoutMs?: number;
 }
 
+export interface ModelUsage {
+  model: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  estimated: boolean;
+  calls: number;
+}
+
 export interface AIProcessOptions {
   stream?: boolean;
+  onUsage?: (usage: ModelUsage) => void;
   instructions?: string;
   settings?: AIModelSettings;
   signal?: AbortSignal;

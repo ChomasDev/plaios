@@ -1,4 +1,5 @@
-import type { PluginKind } from "./plugin-kinds.js";
+import type { SetupStep } from "./onboard.js";
+import { getPluginKindConfig, type PluginKind } from "./plugin-kinds.js";
 
 export interface TemplateValues {
   readonly kind: PluginKind;
@@ -16,7 +17,7 @@ export function renderPackageJson(values: TemplateValues, kinds: readonly Plugin
       version: "0.1.0",
       // The Store lists registry packages found by the "plaios" keyword and groups them by kind.
       keywords: ["plaios", "capability", ...kinds],
-      // `plaios init` reads these from the registry to offer the plugin in the setup.
+      // `plaios init` reads the same declarations in the workspace and the registry.
       plaios: { setup: renderSetupEntries(values, kinds) },
       private: true,
       type: "module",
@@ -37,6 +38,7 @@ export function renderPackageJson(values: TemplateValues, kinds: readonly Plugin
       },
       scripts: {
         build: "tsc -p tsconfig.json",
+        lint: "eslint package.json agent-os.package.yaml src web",
         typecheck: "tsc --noEmit -p tsconfig.json",
       },
       dependencies: {
@@ -47,6 +49,7 @@ export function renderPackageJson(values: TemplateValues, kinds: readonly Plugin
         react: ">=19.0.0",
       },
       devDependencies: {
+        "@types/node": "24.13.3",
         "@types/react": "^19.0.0",
         react: "19.2.4",
         typescript: "7.0.2",
@@ -57,18 +60,45 @@ export function renderPackageJson(values: TemplateValues, kinds: readonly Plugin
   )}\n`;
 }
 
-/** Which `plaios init` step offers each kind; the other kinds are infrastructure the setup always installs. */
-const SETUP_STEPS: Partial<Record<PluginKind, string>> = { system2: "ai", env: "environment", database: "database", input: "channel", output: "channel", action: "tool" };
+const SETUP_STEPS: Partial<Record<PluginKind, SetupStep>> = {
+  system2: "ai",
+  env: "environment",
+  database: "database",
+  input: "channel",
+  output: "channel",
+  action: "tool",
+  events: "tool",
+  context: "tool",
+  approvals: "tool",
+};
 
 function renderSetupEntries(values: TemplateValues, kinds: readonly PluginKind[]) {
-  const steps = new Map<string, { interface: string; instanceId: string }[]>();
+  const steps = new Map<SetupStep, { interface: string; instanceId: string }[]>();
+
   for (const kind of kinds) {
     const step = SETUP_STEPS[kind];
+
     if (!step) continue;
-    const instanceId = kind === "database" ? "database:main" : `${kind === "system2" ? "ai" : kind}:${values.name}`;
-    steps.set(step, [...(steps.get(step) ?? []), { interface: `${values.name}.${kind}`, instanceId }]);
+
+    const singleton = kind === "database" || kind === "events" || kind === "approvals";
+    const instanceId = singleton
+      ? `${kind}:main`
+      : `${kind === "system2" ? "ai" : kind}:${values.name}`;
+
+    const components = steps.get(step) ?? [];
+    components.push({ interface: `${values.name}.${kind}`, instanceId });
+    steps.set(step, components);
   }
-  return [...steps].map(([step, components]) => ({ step, label: values.pascalName, hint: "TODO one line on what it does", components, secrets: [] }));
+
+  return [...steps].map(([step, components]) => ({
+    step,
+    label: values.pascalName,
+    hint: step === "tool" && kinds.includes("approvals")
+      ? "Includes an approval gate that denies calls by default"
+      : components.map((item) => item.interface).join(", "),
+    components,
+    secrets: [],
+  }));
 }
 
 export function renderTsConfig(): string {
@@ -79,6 +109,7 @@ export function renderTsConfig(): string {
         module: "NodeNext",
         moduleResolution: "NodeNext",
         lib: ["ES2022", "DOM"],
+        types: ["node"],
         strict: true,
         rootDir: ".",
         outDir: "dist",
@@ -107,18 +138,19 @@ export function renderManifest(interfaces: readonly TemplateValues[]): string {
     entry: .
     export: .
     className: ${item.className}
-    description: TODO describe this interface
+    description: ${getPluginKindConfig(item.kind).description}
     permissions: []
     required: []
+    optional: []
     # Page microfrontend (required): ./web/${item.kind} by default, default export; add \`web: { entry: ... }\` to move it.`,
     )
     .join("\n");
 
   return `schemaVersion: 1
-id: ${plugin.name}
-name: ${plugin.pascalName}
+id: "${plugin.name}"
+name: "${plugin.pascalName}"
 version: 0.1.0
-description: TODO describe this plugin
+description: ${plugin.pascalName} plugin for PLAIOS
 interfaces:
 ${renderedInterfaces}
 `;
@@ -620,6 +652,181 @@ export class ${className} implements Environment {
 `;
 }
 
+function renderEvents({ className }: TemplateValues): string {
+  return `import { AsyncLocalStorage } from "node:async_hooks";
+import type {
+  DomainEvent,
+  EventBus,
+  EventBusProvider,
+  EventHandler,
+  EventInput,
+} from "@plaios/core/domain";
+
+const MAX_CHAIN_EVENTS = 64;
+
+export class ${className} implements EventBusProvider {
+  readonly #subscriptions = new Set<{ type: string; handler: EventHandler }>();
+  readonly #chain = new AsyncLocalStorage<{ remaining: number }>();
+  #closed = false;
+
+  scope(source: string): EventBus {
+    this.#assertOpen();
+
+    if (!source.trim()) {
+      throw new Error("Missing event source");
+    }
+
+    return Object.freeze<EventBus>({
+      publish: (input) => this.#publish(source, input),
+      subscribe: (type, handler) => this.subscribe(type, handler),
+    });
+  }
+
+  publish(input: EventInput): Promise<void> {
+    return this.#publish("events:main", input);
+  }
+
+  subscribe(type: string, handler: EventHandler): () => void {
+    this.#assertOpen();
+
+    if (!type.trim() || typeof handler !== "function") {
+      throw new Error("Invalid event subscription");
+    }
+
+    const subscription = { type, handler };
+    this.#subscriptions.add(subscription);
+
+    return () => { this.#subscriptions.delete(subscription); };
+  }
+
+  async #publish(source: string, input: EventInput): Promise<void> {
+    this.#assertOpen();
+
+    if (!input.type.trim() || input.type === "*") {
+      throw new Error("Invalid event type");
+    }
+
+    // Bound feedback loops without blocking unrelated publishers.
+    const chain = this.#chain.getStore() ?? { remaining: MAX_CHAIN_EVENTS };
+
+    if (chain.remaining-- <= 0) {
+      throw new Error("Event chain limit reached");
+    }
+
+    const event: DomainEvent = {
+      id: crypto.randomUUID(),
+      at: new Date().toISOString(),
+      source,
+      type: input.type,
+      userId: input.userId,
+      correlationId: input.correlationId,
+      data: input.data ?? {},
+    };
+    const matches = [...this.#subscriptions].filter(
+      ({ type }) => type === "*" || type === event.type,
+    );
+
+    // Each listener gets its own copy, including nested data.
+    const deliveries = await this.#chain.run(chain, () =>
+      Promise.allSettled(matches.map(async ({ handler }) => handler(structuredClone(event)))),
+    );
+
+    if (deliveries.some((result) => result.status === "rejected")) {
+      throw new Error("Event delivery failed");
+    }
+  }
+
+  async close(): Promise<void> {
+    this.#closed = true;
+    this.#subscriptions.clear();
+    this.#chain.disable();
+  }
+
+  #assertOpen(): void {
+    if (this.#closed) {
+      throw new Error("Event bus is closed");
+    }
+  }
+}
+`;
+}
+
+function renderContext({ className }: TemplateValues): string {
+  return `import type {
+  ContextFragment,
+  ContextProvider,
+  InputMessage,
+  TurnTrace,
+} from "@plaios/core/domain";
+
+const MAX_SESSIONS = 100;
+
+function sessionKey(message: InputMessage): string | undefined {
+  if (message.guest || !message.userId?.trim() || !message.sessionId.trim()) return;
+
+  if (/^(guest|anon|anonymous)$/i.test(message.userId.trim())) return;
+
+  return JSON.stringify([message.channel, message.userId, message.sessionId]);
+}
+
+export class ${className} implements ContextProvider {
+  readonly #summaries = new Map<string, string>();
+
+  async contextFor(message: InputMessage): Promise<readonly ContextFragment[]> {
+    const key = sessionKey(message);
+    const text = key && this.#summaries.get(key);
+
+    return text ? [{ label: "Previous turn", text }] : [];
+  }
+
+  async recordTurn(message: InputMessage, _answer: string, trace: TurnTrace): Promise<void> {
+    const key = sessionKey(message);
+
+    if (!key) return;
+
+    // Retain counts only. Requests, answers and tool payloads stay private.
+    this.#summaries.delete(key);
+
+    if (!trace.tools.length) return;
+
+    const successes = trace.tools.filter((tool) => tool.ok).length;
+    this.#summaries.set(key, \`\${successes} of \${trace.tools.length} tool calls succeeded.\`);
+
+    if (this.#summaries.size > MAX_SESSIONS) {
+      this.#summaries.delete(this.#summaries.keys().next().value!);
+    }
+  }
+
+  async close(): Promise<void> {
+    this.#summaries.clear();
+  }
+}
+`;
+}
+
+function renderApprovals({ className }: TemplateValues): string {
+  return `import type {
+  ApprovalDecision,
+  ApprovalGate,
+  ApprovalRequest,
+} from "@plaios/core/domain";
+
+export class ${className} implements ApprovalGate {
+  async authorize({ manifest }: ApprovalRequest): Promise<ApprovalDecision> {
+    // Only the trusted manifest can explicitly mark an operation as unprotected.
+    if (manifest.execution?.requiresApproval === false) {
+      return { status: "allowed" };
+    }
+
+    return {
+      status: "denied",
+      reason: "No owner approval has been verified for this operation.",
+    };
+  }
+}
+`;
+}
+
 const SOURCE_RENDERERS: Record<PluginKind, (input: TemplateValues) => string> = {
   input: renderInput,
   output: renderOutput,
@@ -632,4 +839,7 @@ const SOURCE_RENDERERS: Record<PluginKind, (input: TemplateValues) => string> = 
   system1: renderSystem1,
   system2: renderSystem2,
   env: renderEnvironment,
+  events: renderEvents,
+  context: renderContext,
+  approvals: renderApprovals,
 };

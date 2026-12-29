@@ -2,46 +2,62 @@
 id: injection
 part: Superpowers
 title: What the host hands your constructor
-tagline: One options object, assembled from your manifest. Every key, and exactly when you get it.
+tagline: Declare dependencies on each interface. Borrow the smallest public view that does the job.
 ---
-You never import another plugin. You **declare**, and the host **injects**. Everything arrives in the single object passed to `new YourClass(options)`.
+The host calls `new YourClass(options)`. The object contains resolved [config](#config), project paths `cwd` and `workingDirectory`, and an optional host-supplied `ownerId`. The host resolves the owner from `AGENT_OS_USER_ID`. A plugin must never configure or infer the owner itself. An authenticated turn's `userId` and the configured owner serve different purposes.
 
-## Every key
+## Service declarations
 
-| Key | You get it when | What it is |
+Services are injected only when listed under `required` or `optional` for the consuming interface. List each service once across both arrays. A missing required service prevents activation. Handle an absent optional service explicitly. Unknown dependencies are errors, even in `optional`. Use the actual dependency name on the left and the constructor key on the right.
+
+| Declare | Constructor key and domain type | Scope |
 |---|---|---|
-| `cwd`, `workingDirectory` | always | the folder holding `plaios.yaml` |
-| `env` | an environment is installed | the composite environment, else the first one |
-| `memory` | a memory is installed | the first memory component |
-| `database` | a database is installed | a view scoped to your instance id (`action:foo` → `action-foo`) |
-| `model` | you are an `orchestrator` or `agent`, or list `discovery` | a System 2 instance |
-| `capabilityDiscovery` | same as `model` | the capability registry |
-| `system1`, `system2` | you list them in `required` or `optional` | the chosen model instance |
-| `providers` | your class is `CompositeEnvironment` | every other environment |
-| *your config keys* | always | resolved config values, see [Configuration and secrets](#config) |
+| `env` | `env: Environment` | Only declared environment names. An env composition instead gets `providers: Environment[]`. |
+| `database` | `database: Database` | [Instance namespace](#database), with no provider methods. |
+| `memory` | `memory: Memory` | [User-scoped operations](#memory), without lifecycle or graph internals. |
+| `assets` | `assets: AssetLibrary` | The operator's [owner collection](#assets), supplied through a capable memory provider. |
+| `artifacts` | `artifacts: ArtifactPublisher` | [Private downloads](#assets) and the associated `dataDirectory`. |
+| `assetJobs` | `assetJobs: AssetJobs` | [Media tasks](#assets). Also declare `assets` or `artifacts`. |
+| `events` | `events: EventBus` | Publish and subscribe as this instance. |
+| `main` | `main: MainDirectory` | Read [owner summaries](#main-directory), excluding this instance. |
+| `discovery` | `capabilityDiscovery: CapabilityCatalog` | [get and discover](#discovery), mediated execution only. |
+| `system1` | `system1: System1` | Typed judgments. |
+| `system2` | `system2: System2` | Generative model. Also `model` unless a config field named `model` occupies it. |
+| `input` | No borrowed input object | A paired output or action shares the same live transport. |
 
-## Which model you get
+An explicit `economyModelInstance` on a System 2 consumer can supply `economyModel`. See [model selection](#models). An agent, router or discovery consumer gets no implicit model. There is no constructor dependency for approval grants, context providers, live outputs or arbitrary component instances.
 
-With several models, the host picks by your component config `system1Instance` / `system2Instance` (an instance id), then the one whose config has `role: routing`, then the first.
+The host reads [Canvas contributions](#canvas) through `CanvasDirectory` and [OpenUI specs](#chat-components) through `uiComponents()`. Neither is an injectable service. Do not add `canvas` or `openui` to the dependency arrays. A [shared library](#boundaries) belongs in `package.json`.
 
-## A typed options interface
+## Match options to the manifest
 
-Spell it out, so a missing dependency is a type error and not a runtime surprise:
+```yaml on a consuming interface
+required: [database, discovery]
+optional: [events]
+config:
+  - key: maxAttempts
+    type: number
+    default: 6
+```
 
-```ts src/action.ts
-import type { Database, Environment, Memory, System1, System2 } from "@plaios/core/domain";
+```ts src/worker-options.ts
+import type { CapabilityCatalog, Database, EventBus } from "@plaios/core/domain";
 
-export interface HomeLightsOptions {
-  env: Environment;
-  system2: System2;          // required: [system2]
-  system1?: System1;         // optional: [system1]
-  database?: Database;       // optional: [database]
-  memory?: Memory;
-  baseUrl: string;           // config key
-  timeoutMs?: number;        // config key with a default
+export interface WorkerOptions {
+  database: Database;
+  capabilityDiscovery: CapabilityCatalog;
+  events?: EventBus;
+  ownerId?: string;
+  maxAttempts?: number;
 }
 ```
 
-> **Tip** `required` versus `optional` is documentation for the person installing you. Injection works the same for both: if the kind is installed, you get it. Check optional ones for `undefined`.
+## Loading and lifetimes
 
-> **Careful** Two interfaces that share a `className` share one instance, built with the **first** interface's options. Give both interfaces the same `required` and `optional` so that first options object has everything.
+The dynamic host loads `env`, `database`, `events`, `memory`, models, `approvals`, `discovery`, `context`, inputs, outputs, actions, the agent and the orchestrator in that order. Choose dependencies that can exist when you load. The host registers capabilities after construction. Resolve catalog entries when doing the work.
+
+A paired output or action declares `required: [input]` and matches the input’s package, runtime entry and class, or named export if no class is specified. If several matching inputs exist, choose the intended one with `config.inputInstance`. A shared adapter uses the input's options and lifetime. Declare constructor dependencies on the input. The output owns delivery. A declared action alone owns registration of the sending tool, even when the operator omits or disables that action. The transport tool is private to the configured owner. Ordinary interfaces with identical class names are independent.
+
+For older adapters with the same input, paired output and dependency-free action, the host reuses the input as well. Generated packages must declare both pairings explicitly. Await `initialize()` before the agent starts listening and prepare to stop or close the shared instance once.
+
+Service views expire on shutdown or reload. Stop your own work, release subscriptions and avoid retaining old views or calling lifecycle methods on borrowed services. The implementation is in `app-dynamic/src/component-options.ts`, `service-views.ts` and `capability-access.ts`. Read those files when verifying host behavior. Never import them into a plugin.

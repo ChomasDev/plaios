@@ -8,7 +8,7 @@ function isAgentOsWorkspace(directory: string): boolean {
   );
 }
 
-export function findWorkspaceRoot(startDirectory: string): string {
+export function locateWorkspaceRoot(startDirectory: string): string | undefined {
   let current = resolve(startDirectory);
   const filesystemRoot = parse(current).root;
 
@@ -17,21 +17,29 @@ export function findWorkspaceRoot(startDirectory: string): string {
       return current;
     }
 
-    if (current === filesystemRoot) {
-      throw new Error(
-        "Could not find an PLAIOS workspace. Run this command inside plaios or pass --root <path>.",
-      );
-    }
+    if (current === filesystemRoot) return;
 
     current = dirname(current);
   }
+}
+
+export function findWorkspaceRoot(startDirectory: string): string {
+  const root = locateWorkspaceRoot(startDirectory);
+
+  if (!root) {
+    throw new Error(
+      "Could not find a PLAIOS workspace. Run this command inside plaios or pass --root <path>.",
+    );
+  }
+
+  return root;
 }
 
 export function assertWorkspaceRoot(directory: string): string {
   const root = resolve(directory);
   if (!isAgentOsWorkspace(root)) {
     throw new Error(
-      `Not an PLAIOS workspace: ${root}. Expected pnpm-workspace.yaml and core/package.json.`,
+      `Not a PLAIOS workspace: ${root}. Expected pnpm-workspace.yaml and core/package.json.`,
     );
   }
   return root;

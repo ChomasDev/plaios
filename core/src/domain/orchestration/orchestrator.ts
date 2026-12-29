@@ -3,7 +3,7 @@ import type { InputMessage } from "../input/input-interface.js";
 import type { MemoryProposal } from "../memory/memory-proposal.js";
 import type {
   OutputChannel,
-  OutputInterface,
+  OutputTarget,
 } from "../output/output-interface.js";
 
 export interface AdditionalOrchestrationOutput {
@@ -32,6 +32,9 @@ export interface OrchestrationDecision {
    * raw user text. Used for capabilities that interpret natural language themselves.
    */
   bypassModel?: boolean;
+  /** A fully resolved reply, with no tool execution or model generation. */
+  directText?: string;
+  modelTier?: "economy" | "standard";
   reason?: string;
 }
 
@@ -48,7 +51,7 @@ export interface OrchestratorOptions {
 export interface Orchestrator {
   orchestrate(
     message: InputMessage,
-    outputs: readonly OutputInterface[],
+    outputs: readonly OutputTarget[],
     options?: OrchestratorOptions,
   ): Promise<OrchestrationDecision>;
   proposeMemory?(

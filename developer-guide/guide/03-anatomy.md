@@ -2,72 +2,79 @@
 id: anatomy
 part: Start here
 title: Anatomy of a package
-tagline: One npm package, one manifest, any number of interfaces.
+tagline: One npm package, one manifest and a page for every interface.
 ---
-A plugin is an ordinary npm package with one extra file: `agent-os.package.yaml`. That file is the whole contract between you and the host.
+A plugin is an npm package with a schema version 1 `agent-os.package.yaml`. The workspace discovers plugins in `packages/*` and `packages/*/*`. The [quickstart](#quickstart) builds this one.
 
-```text package layout
-my-plugin/
-├─ agent-os.package.yaml   what you are, what you need
-├─ package.json            exports for the class and the web entry
-├─ src/
-│  └─ index.ts             your class(es)
-└─ web/
-   ├─ styles.css           optional, Tailwind-ready
-   └─ action/index.tsx     the page microfrontend (default ./web/<kind>)
+```text packages/weather
+agent-os.package.yaml
+package.json
+tsconfig.json
+src/index.ts              public exports
+src/action.ts             WeatherCapability
+web/action/index.tsx      default React export
+web/styles.css
+test/action.test.mjs
 ```
-
-## The manifest
 
 ```yaml agent-os.package.yaml
 schemaVersion: 1
 id: weather
 name: Weather
 version: 0.1.0
-description: Live forecasts for the agent
+description: Convert forecast temperatures locally
 interfaces:
   - id: weather.action
     kind: action
     name: WeatherCapability
+    entry: .
+    export: .
     className: WeatherCapability
-    description: Answers forecast questions for any city
-    required: [env]
-    config:
-      - key: apiKey
-        env: WEATHER_API_KEY
-        type: secret
-        required: true
-        description: Your weather provider key
-    startup: { when: ifConfigured }
+    description: Convert a known Celsius temperature to Fahrenheit
+    required: []
+    optional: []
+    startup: { when: always }
 ```
 
-Every field the host actually reads:
+## Four different names
 
-| Field | Required | What it does |
+| Example | Meaning |
+|---|---|
+| `@plaios/weather` | npm package name. Keep the package and YAML versions equal. |
+| `weather.action` | Interface id referenced by `components[].interface` in `plaios.yaml`. |
+| `action:weather` | Configured instance id. Keep it stable and [unique after database normalization](#database). |
+| `weather.convert` and `convert_temperature` | Capability id used by discovery and provider-safe tool name used by the model. Declare these on the class's runtime manifest. |
+
+## Pick one of the 14 kinds and implement its contract
+
+Import the actual interface from `@plaios/core/domain`. Write `implements` explicitly on every registered class, even a subclass. The lint rule resolves the exported symbol through the package entry and re-exports. A local lookalike fails. New code uses `system2` for the legacy `ai` kind.
+
+| Kind | Contract | Responsibility |
 |---|---|---|
-| `schemaVersion` | yes | Must be `1`. |
-| `id`, `name`, `version` | yes | Non-empty strings. Keep `version` equal to `package.json`. |
-| `interfaces[]` | yes | At least one. Each becomes a component you can enable in Build. |
-| `interfaces[].id` | yes | Unique id, conventionally `<package-id>.<kind>`. |
-| `interfaces[].kind` | yes | One of `env`, `system1`, `system2`, `discovery`, `database`, `memory`, `orchestrator`, `agent`, `input`, `output`, `action`. |
-| `entry` | no | Package export holding the class. Default `.` (your `main`). |
-| `className` | no | The exported class to construct with `new`. |
-| `export` | no | Used as the export name when `className` is absent. Default `.`. |
-| `config[]` | no | Settings with UI, env fallback and defaults. See [Configuration and secrets](#config). |
-| `required`, `optional` | no | Kinds you want handed to your constructor. See [What the host hands you](#injection). |
-| `startup.when` | no | `always`, `ifConfigured` or `manual`. Only `manual` changes behaviour today: the Store does not enable it on install. |
-| `web` | no | Page microfrontend. Defaults to `{ entry: ./web/<kind>, export: default, styles: ./web/styles.css }`. |
+| [input](#input) | `InputInterface` | Receive messages or run a scheduled worker. |
+| [output](#output) | `OutputInterface` | Deliver replies or provide a companion display. |
+| [action](#action) | `Capability` | Execute a typed tool. |
+| [memory](#memory) | `Memory` | Store working history and durable facts. |
+| [orchestrator](#orchestrator) | `Orchestrator` | Select a route using descriptors. |
+| [agent](#agent) | `AgentLoop` | Run the chosen tools and model. |
+| [discovery](#discovery) | `CapabilityDiscovery` | Index host-supplied descriptors. |
+| [system1](#models) | `System1` | Answer typed questions. |
+| [system2](#models) | `System2` | Generate answers and call functions. |
+| [database](#database) | `DatabaseProvider` | Supply isolated storage views. |
+| [env](#env) | `Environment` | Provide settings and secrets. |
+| [events](#events) | `EventBusProvider` | Bind sources and deliver domain events. |
+| [approvals](#approvals) | `ApprovalGate` | Authorize exact requests. |
+| [context](#context) | `ContextProvider` | Supply advisory fragments and observe outcomes. |
 
-> **Careful** `surfaces`, `permissions` and a `capability:` block appear in some manifests, but the host does not read them. Put the real capability manifest on your class.
+`main` is a [directory dependency](#main-directory). A contributor adds a method to an existing class. The host consumes [Canvas suggestions](#canvas) directly. Missions, learning, budgets and paired displays also use existing kinds.
 
-## How the host finds your code
+## Resolve the exports
 
-The host resolves `entry` and `web.entry` through **`package.json` exports**, exactly like Node does, including `*` wildcards. Both must start with `./` and stay inside your package.
+The host constructs `new WeatherCapability(options)` from the package export named by `entry` (default `.`). Use the exact named `className` exported by `src/index.ts`. A named `export` is a fallback. The page convention is `./web/<kind>`, default export, optional `./web/styles.css`. An explicit `web` object names its own `entry`, `export` and optional `styles`. Keep resolved targets inside the package.
 
-```json package.json
+```json package.json excerpt
 {
   "type": "module",
-  "main": "./dist/src/index.js",
   "exports": {
     ".": { "types": "./dist/src/index.d.ts", "import": "./dist/src/index.js" },
     "./web/*": { "types": "./dist/web/*/index.d.ts", "import": "./dist/web/*/index.js" },
@@ -77,16 +84,10 @@ The host resolves `entry` and `web.entry` through **`package.json` exports**, ex
 }
 ```
 
-Then it constructs you: `new YourClass(options)`. That is the entire lifecycle contract. No registry, no global, no singleton.
+Declare [services](#injection) and [config](#config) per interface. `startup.when` accepts `always`, `ifConfigured` or `manual`. Store auto-add skips manual entries. Validate required config in every case. Descriptive YAML fields such as `surfaces`, `permissions` or `capability` never grant authority. The executable tool schema and execution policy live on the [capability](#action).
 
-## One class, several interfaces
+To add an automatic [Canvas widget](#canvas), set `web.canvas` to `scene` or `chat` on the interface with the corresponding named export. Keep the ordinary page. [OpenUI](#chat-components) uses a separate host declaration for each renderer.
 
-Two interfaces with the same package and the same `className` share **one instance**. The host constructs it once and reuses it.
+## Several roles
 
-This is how the cron plugin is an `input` (it fires scheduled prompts) *and* a capability (the agent can add jobs) with a single object. A job added by the agent is live immediately, because the listener and the tool are the same object.
-
-## Load order
-
-The host loads kinds in dependency order, so whatever you `require` already exists:
-
-`env` → `database` → `memory` → `system1` / `system2` → `discovery` → `input` / `output` / `action` → `agent` → `orchestrator`
+Telegram uses the same adapter class for a paired input and output. Cron exposes a management capability from its input. Prefer separate classes for independent roles. For a shared transport, verify which instance owns the configuration, database and listener, including on reload. A second interface must never be a way to acquire another instance's services.

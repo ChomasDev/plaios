@@ -11,10 +11,14 @@ export interface CapabilityDiscoveryQuery {
  * Registry and discovery boundary. Implementations may use memory, a database,
  * embeddings, or a remote catalogue without changing the OS.
  */
-export interface CapabilityDiscovery {
-  register(capability: Capability): Promise<void>;
+export interface CapabilityCatalog {
   get(id: string, version?: string): Promise<Capability | undefined>;
   discover(
     query?: CapabilityDiscoveryQuery,
   ): Promise<readonly CapabilityManifest[]>;
+}
+
+/** Only the host registers implementations. Consumers see the read-only catalog. */
+export interface CapabilityDiscovery extends CapabilityCatalog {
+  register(capability: Capability): Promise<void>;
 }

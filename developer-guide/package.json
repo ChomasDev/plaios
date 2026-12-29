@@ -1,7 +1,7 @@
 {
   "name": "@plaios/developer-guide",
-  "version": "0.1.1",
-  "description": "The PLAIOS developer guide: build inputs, outputs, capabilities, memory and more, with an interactive map of how they talk",
+  "version": "0.2.0",
+  "description": "PLAIOS plugin authoring guide with an interactive map, generator checklist and contract examples",
   "keywords": [
     "plaios",
     "capability",
@@ -38,8 +38,9 @@
   },
   "scripts": {
     "build": "node scripts/embed-guide.mjs && tsc -p tsconfig.json",
-    "test": "pnpm build && node --test test/**/*.test.mjs",
-    "typecheck": "node scripts/embed-guide.mjs && tsc --noEmit -p tsconfig.json"
+    "test": "pnpm build && node --test test/*.test.mjs",
+    "typecheck": "node scripts/embed-guide.mjs && tsc --noEmit -p tsconfig.json",
+    "lint": "eslint package.json agent-os.package.yaml src web"
   },
   "dependencies": {
     "@plaios/core": "workspace:*",

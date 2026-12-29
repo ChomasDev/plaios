@@ -5,12 +5,27 @@
   "scripts": {
     "plaios": "pnpm --filter @plaios/app-dynamic build && pnpm --filter @plaios/package-manager build && node package-manager/dist/src/cli.js",
     "build": "pnpm -r --if-present build",
-    "test": "pnpm -r --if-present test",
+    "demo:main": "node tooling/integration/demo-main.mjs",
+    "pack:main": "node tooling/release/pack.mjs",
+    "stage:main": "node tooling/release/stage.mjs",
+    "test:release": "node --test tooling/release/*.test.mjs",
+    "test": "pnpm test:lint && pnpm test:release && pnpm -r --if-present test && pnpm test:integration",
     "typecheck": "pnpm -r --if-present typecheck",
     "registry": "pnpm --filter @plaios/registry build && node registry/dist/src/cli.js",
     "landing:dev": "pnpm --filter @plaios/app-dynamic landing:dev",
     "landing:build": "pnpm --filter @plaios/app-dynamic landing:build",
-    "landing:preview": "pnpm --filter @plaios/app-dynamic landing:preview"
+    "landing:preview": "pnpm --filter @plaios/app-dynamic landing:preview",
+    "lint": "eslint --config ./eslint.config.mjs . --max-warnings=0",
+    "test:integration": "node --test tooling/integration/*.test.mjs",
+    "test:ui": "node tooling/integration/ui-main.mjs",
+    "test:lint": "node --test tooling/eslint-plaios/index.test.mjs"
   },
-  "packageManager": "pnpm@10.28.0"
+  "packageManager": "pnpm@10.28.0",
+  "devDependencies": {
+    "@typescript-eslint/parser": "^8.79.0",
+    "eslint": "^10.17.0",
+    "puppeteer-core": "25.11.0",
+    "typescript": "^5.9.3",
+    "yaml": "^2.9.0"
+  }
 }

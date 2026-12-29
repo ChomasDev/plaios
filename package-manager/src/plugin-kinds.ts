@@ -10,6 +10,9 @@ export const PLUGIN_KINDS = [
   "system1",
   "system2",
   "env",
+  "events",
+  "context",
+  "approvals",
 ] as const;
 
 export type PluginKind = (typeof PLUGIN_KINDS)[number];
@@ -75,6 +78,21 @@ const CONFIG: Record<PluginKind, PluginKindConfig> = {
     label: "Environment",
     classSuffix: "Environment",
     description: "Provide configuration and secrets",
+  },
+  events: {
+    label: "EventBusProvider",
+    classSuffix: "EventBusProvider",
+    description: "Deliver application events with a source bound by the host",
+  },
+  context: {
+    label: "ContextProvider",
+    classSuffix: "ContextProvider",
+    description: "Supply supporting context for a turn",
+  },
+  approvals: {
+    label: "ApprovalGate",
+    classSuffix: "ApprovalGate",
+    description: "Check authorization before a tool runs",
   },
 };
 

@@ -1,104 +1,68 @@
 ---
 id: database
 part: The components
-title: The database
-tagline: Your own tables, in a namespace nobody else can touch.
+title: The scoped database
+tagline: Give each instance its own tables, then scope the rows inside those tables by user.
 kinds: database
 ---
-Every component gets a database. Not a connection string, not a shared pool: a **scoped view** of the installed database provider, named after your instance. Your `searches` table and someone else's `searches` table never meet.
+Declare `required: [database]` for durable state. The host asks the provider for a scope and injects `options.database`, a `Database` with only the documented operations. Use `optional: [database]` only when an absent store has a safe, explicit behavior. Approval records and mission checkpoints need durable storage.
 
-## You already have it
+## Instance scope and collisions
 
-If a database component is installed, every plugin receives `options.database`, already scoped. The namespace is your instance id with `:` replaced by `-`, so `action:web-search` gets `action-web-search`. List `database` under `optional` to say you use it.
+Give every configured instance a stable, distinct `instanceId`. The host checks ids after trimming, folding case and replacing runs of punctuation with underscores. `action:notes`, `Action-notes` and `action_notes` collide. Avoid `host`, `plaios_chat`, double underscores and normalized names starting with a digit. Changing an id can disconnect existing data. Never invent a second scope or run two workers against the same namespace.
 
-```yaml agent-os.package.yaml
-    optional: [database]
-```
+The SQLite provider uses a normalized namespace internally. Use local table names such as `notes` and treat `database.namespace` as opaque. You have no provider `scope()`, arbitrary SQL, admin bridge, raw connection or lifecycle methods. Scope is per instance. It cannot distinguish two users of that instance for you.
 
-## The contract
+## Read and write
 
 ```ts @plaios/core/domain
-export interface Database {
-  readonly namespace: string;
-  init(structure: DatabaseStructure): Promise<void>;
-  add<T extends DatabaseRecord>(table: string, value: T): Promise<T>;
-  get<T extends DatabaseRecord>(table: string, id: DatabaseKey): Promise<T | undefined>;
-  get<T extends DatabaseRecord>(table: string, query?: DatabaseQuery): Promise<readonly T[]>;
-  set<T extends DatabaseRecord>(table: string, id: DatabaseKey, value: T): Promise<T>;
-  update<T extends DatabaseRecord>(table: string, id: DatabaseKey, patch: Partial<T>): Promise<T | undefined>;
-  delete(table: string, target: DatabaseKey | DatabaseQuery): Promise<number>;
-}
-
 export interface DatabaseQuery {
   where?: Readonly<Record<string, unknown>>;
+  exclude?: Readonly<Record<string, unknown>>;
   orderBy?: readonly { field: string; direction?: "asc" | "desc" }[];
   limit?: number;
   offset?: number;
 }
 
-// column types: "string" | "number" | "boolean" | "datetime" | "json"
-```
-
-## A real example: keep the last 200 searches
-
-This is the pattern the Perplexity plugin uses for its `WebSources` cards:
-
-```ts src/search-store.ts
-const TABLE = "searches";
-
-export class SearchStore {
-  private ready?: Promise<void>;
-  constructor(private readonly database: Database) {}
-
-  private init() {
-    this.ready ??= this.database.init({
-      tables: {
-        [TABLE]: {
-          primaryKey: "id",
-          columns: {
-            id: { type: "string", required: true },
-            query: { type: "string", required: true },
-            results: { type: "json", required: true },
-            createdAt: { type: "datetime", required: true },
-          },
-          indexes: [{ columns: ["createdAt"] }],
-        },
-      },
-    });
-    return this.ready;
-  }
-
-  async save(search: StoredSearch) {
-    await this.init();
-    await this.database.set(TABLE, search.id, { ...search });
-    const stale = await this.database.get<StoredSearch>(TABLE, { orderBy: [{ field: "createdAt", direction: "desc" }], offset: 200 });
-    await Promise.all(stale.map((row) => this.database.delete(TABLE, row.id)));
-  }
-
-  async find(id: string) {
-    await this.init();
-    return this.database.get<StoredSearch>(TABLE, id);
-  }
-}
-```
-
-Three habits worth stealing:
-
-- **Init lazily, once**: keep the `init` promise and await it everywhere. It is idempotent, so calling it on every boot is fine.
-- **`set` for upserts, `add` for inserts** that must not overwrite.
-- **Trim as you write**: a `delete` with a query keeps the table bounded forever.
-
-## Writing a provider
-
-A database component implements `DatabaseProvider`:
-
-```ts @plaios/core/domain
 export interface DatabaseProvider {
   scope(namespace: string): Database;
   close?(): Promise<void>;
 }
 ```
 
-The shipped one is SQLite through `node:sqlite`. A Postgres provider is a `scope()` that prefixes table names, or uses one schema per namespace.
+A provider implements `DatabaseProvider`. Consumers use `Database` or extend `DatabaseClientOptions`. Initialize tables before access. `add` inserts, `set` upserts by primary key, `get` accepts a key or query, `update` patches a key and `delete` returns the number removed. Columns support `string`, `number`, `boolean`, `datetime` and `json`.
 
-> **Tip** Plan for no database. Wrap your store so it falls back to an in-memory `Map` when `options.database` is undefined. Your plugin then still works on a minimal install, just without persistence.
+```ts src/notes.ts
+import type { Database } from "@plaios/core/domain";
+
+export async function recentNotes(database: Database, userId: string) {
+  if (!userId) return [];
+
+  await database.init({
+    tables: {
+      notes: {
+        primaryKey: "id",
+        columns: {
+          id: { type: "string", required: true },
+          userId: { type: "string", required: true },
+          text: { type: "string", required: true },
+          archived: { type: "boolean", required: true },
+          added: { type: "datetime", required: true },
+        },
+        indexes: [{ columns: ["userId", "added"] }],
+      },
+    },
+  });
+
+  return database.get("notes", {
+    where: { userId },
+    exclude: { archived: true },
+    orderBy: [{ field: "added", direction: "desc" }],
+    limit: 10,
+  });
+}
+```
+
+Supply the authenticated user from trusted context. Filter before pagination. Every `exclude` column must be distinct from the given value, including null. For an id-based change, check ownership, guard against concurrent edits and reject a foreign key. Use owner-qualified conditions for deletion and verify the affected count. Avoid unbounded deletion and silent fallback to a volatile map.
+
+Test the same table in two namespaces, two users in one namespace, normalized collisions, ordering and null exclusion before `limit` and `offset`. Restart the provider and check committed data survives.
