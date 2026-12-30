@@ -302,10 +302,17 @@ async function approve(page, base) {
   await visiblePanel(page, "approvals:approval-center");
   await page.waitForFunction(() => document.querySelector(".app-body")?.innerText.includes("lists.manage"));
   await page.evaluate(() => { location.hash = "#main"; });
-  await clickText(page, "main button", "Approva");
+  await clickText(page, "main button", "Solo questa volta");
   await page.waitForFunction(() => !document.querySelector("main").innerText.includes("Approvare: lists.manage"));
 
-  assert.match(await ask(), /Confermato/);
+  // The conversation goes on by itself, and shows what the owner allowed.
+  await page.waitForFunction(async () => {
+    const response = await fetch("/api/conversations/item?id=ui-approval");
+    const { turns } = await response.json();
+
+    return turns.length === 2 && turns[1].question === "Approvato: `manage_lists`" && /Confermato dopo il permesso/.test(turns[1].answer);
+  }, { polling: 100 });
+
   assert.match(await ask(), /APPROVAL_REQUIRED/);
   await page.setViewport({ width: 1200, height: 880 });
   console.log("The same deadline was localized on two screens and an approval from the home worked exactly once.");

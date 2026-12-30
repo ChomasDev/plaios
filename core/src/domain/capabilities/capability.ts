@@ -1,3 +1,4 @@
+import type { ApprovalSubject } from "../approvals/approval-gate.js";
 import type { AttachmentReader } from "../input/attachment-reader.js";
 import type { CapabilityManifest } from "./capability-manifest.js";
 import type { CapabilityResult } from "./capability-result.js";
@@ -24,6 +25,8 @@ export interface Capability<TInput = unknown, TOutput = unknown> {
   initialize?(): Promise<void>;
   /** Pure and conservative. Only an unambiguous single read may bypass routing. */
   canHandleReadOnly?(text: string): boolean;
+  /** Describes one call for the approval gate, before it runs. It must have no effect of its own. */
+  approvalSubject?(input: TInput): ApprovalSubject | Promise<ApprovalSubject>;
   execute(
     input: TInput,
     context: CapabilityExecutionContext,

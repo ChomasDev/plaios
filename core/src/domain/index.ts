@@ -141,6 +141,7 @@ export type {
   ApprovalDecision,
   ApprovalGate,
   ApprovalRequest,
+  ApprovalSubject,
 } from "./approvals/approval-gate.js";
 export type { RemoteClient } from "./capabilities/remote-client.js";
 export type {

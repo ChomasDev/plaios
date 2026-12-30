@@ -1,6 +1,6 @@
 {
   "name": "@plaios/developer-guide",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "PLAIOS plugin authoring guide with an interactive map, generator checklist and contract examples",
   "keywords": [
     "plaios",

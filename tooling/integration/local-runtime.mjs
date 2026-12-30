@@ -169,7 +169,9 @@ export class LocalModel {
     const tool = tools.find((item) => item.name === "show_on_screen")
       ?? tools.find((item) => item.name === "manage_lists");
     let text = this.model + " · risposta locale";
-    if (tool) {
+    if (prompt.includes("<approved_action_1>")) {
+      text = /"error"/.test(prompt) ? "Non riuscito" : "Confermato dopo il permesso";
+    } else if (tool) {
       const args = tool.name === "show_on_screen"
         ? { content: { kind: "list", title: "Da fare", items: ["Uno", "Due"] } }
         : { action: "list", listName: null, items: null };

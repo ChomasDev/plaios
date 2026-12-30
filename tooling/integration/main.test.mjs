@@ -64,7 +64,17 @@ test("Main aggregates real plugins. The time fast path uses no model or tool.", 
   assert.equal(budget.dashboard.report.totals.modelCalls, 0);
 });
 
-test("The host binds one approval to an exact call, rejects replay and preserves the queue across reload", async (t) => {
+async function until(check) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (await check()) return;
+
+    await delay(20);
+  }
+
+  assert.fail("Timed out: " + check);
+}
+
+test("The host runs an approved call once by itself, rejects replay and preserves the queue across reload", async (t) => {
   const { runtime } = await setup(t);
   const query = () => runtime.chat("Mostra la lista Spesa", "qa-list");
 
@@ -76,14 +86,29 @@ test("The host binds one approval to an exact call, rejects replay and preserves
   assert.equal((await runtime.summaries()).find((entry) => entry.instanceId === approvals).summary.status, "attention");
 
   await runtime.reload();
+  // The server follows this turn and saves it in the conversation. Nobody has to repeat the request.
+  const continued = [];
+  runtime.onContinued = async (sessionId, question, work) => continued.push({ sessionId, question, ...await work() });
   await runtime.callAction(approvals, "actions.grant", [pending[0].id]);
-  assert.match((await query()).text, /^Confermato/);
+  await until(() => continued.length === 1);
+  assert.deepEqual(continued, [{
+    sessionId: "qa-list",
+    question: "Approvato: `manage_lists`",
+    text: "Confermato dopo il permesso",
+    components: ["action:lists"],
+  }]);
+  assert.equal((await runtime.bridgeData(approvals)).history[0].status, "used");
 
   await runtime.restartComponents(["action:lists"]);
   assert.match((await query()).text, /^APPROVAL_REQUIRED/);
   const after = await runtime.bridgeData(approvals);
   assert.equal(after.pending.length, 1);
   assert.notEqual(after.pending[0].id, pending[0].id);
+
+  // A refusal is final: nothing is left to run.
+  await runtime.callAction(approvals, "actions.deny", [after.pending[0].id]);
+  await delay(50);
+  assert.equal(continued.length, 1);
 
   const budget = await runtime.bridgeData("action:agent-budget");
   assert.equal(budget.dashboard.report.totals.turns, 3);

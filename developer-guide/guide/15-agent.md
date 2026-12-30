@@ -39,7 +39,7 @@ export type AIProcessResult =
 
 `directText` is a completed router answer. `bypassModel` instead asks the loop to run selected tools with `{ text, history? }` and use their summaries. The default loop can fall back to generation if **every** direct tool reports an explicit pre-execution miss such as `NO_DEVICE_MATCH`. A visual report may also require a model to describe returned images.
 
-A pending or denied approval, an exception or an uncertain change blocks a second attempt in the same run. Respect `retryable: false`. For ordinary retryable failures, allow repetition only for declared idempotent operations, including exact `idempotentActions`. A fresh approval still needs the [same authorization check](#approvals).
+A pending or denied approval, an exception or an uncertain change blocks a second attempt in the same run. If the failure has `details.onlyThisCall`, the gate judged that exact call and the other calls of the tool can go on. Respect `retryable: false`. For ordinary retryable failures, allow repetition only for declared idempotent operations, including exact `idempotentActions`. A fresh approval still needs the [same authorization check](#approvals).
 
 ## Usage and budgets
 

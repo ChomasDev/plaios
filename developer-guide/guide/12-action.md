@@ -48,6 +48,8 @@ The [complete example](#quickstart) shows the required fields. Choose a stable `
 | `permissions: ["attachments.read"]` | Read the calling owner's [current images](#assets) through `context.attachments`. |
 | `execution.requiresApproval` | Set true for protected changes. Require the [host gate](#approvals) even on nested calls or retries. |
 
+A capability that runs commands can also [describe each call](#approvals) with `approvalSubject`, so the owner reads the exact action and plain reads start at once.
+
 Permissions and descriptions cannot authorize an operation. Never accept a caller identity, approval flag or target override as proof. Check the trusted context and resource ownership before reading or changing private data. A sensitive operation can require approval even if an earlier read was allowed.
 
 ## Return a verifiable result

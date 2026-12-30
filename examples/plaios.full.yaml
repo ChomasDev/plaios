@@ -10,12 +10,12 @@ components:
 
   # Session and storage. Use a fresh project folder and a stable AGENT_OS_USER_ID.
   - package: "@plaios/env-node"
-    version: 0.1.6
+    version: 0.1.7
     interface: env-node.process
     instanceId: env:env-node
     config: {}
   - package: "@plaios/env-node"
-    version: 0.1.6
+    version: 0.1.7
     interface: env-node.dotenv
     instanceId: env:env-node:2
     config:
@@ -23,23 +23,23 @@ components:
       exampleFilePath: .env.example
       required: false
   - package: "@plaios/env-node"
-    version: 0.1.6
+    version: 0.1.7
     interface: env-node.composite
     instanceId: env:env-node:3
     config: {}
   - package: "@plaios/sqlite"
-    version: 0.1.6
+    version: 0.1.7
     interface: sqlite.database
     instanceId: database:main
     config:
       databasePath: .agent-os/data/agent-os.sqlite
   - package: "@plaios/events-local"
-    version: 0.1.2
+    version: 0.1.3
     interface: events-local.events
     instanceId: events:events-local
     config: {}
   - package: "@plaios/memory-graph"
-    version: 0.5.2-main.2
+    version: 0.5.2-main.3
     interface: memory-graph.memory
     instanceId: memory:memory-graph
     config:
@@ -47,12 +47,12 @@ components:
       halfLifeMs: 2592000000
       traversalDepth: 2
   - package: "@plaios/discovery-memory"
-    version: 0.2.2
+    version: 0.2.3
     interface: discovery-memory.discovery
     instanceId: discovery:discovery-memory
     config: {}
   - package: "@plaios/approval-center"
-    version: 0.1.2
+    version: 0.2.0
     interface: approval-center.approvals
     instanceId: approvals:approval-center
     config:
@@ -60,13 +60,13 @@ components:
 
   # Routing. Enable System 1 only after setting up its credentials.
   - package: "@plaios/system1-jev"
-    version: 0.2.4
+    version: 0.2.5
     interface: system1-jev.system1
     instanceId: system1:system1-jev
     enabled: false
     config: {}
   - package: "@plaios/codex"
-    version: 0.1.11
+    version: 0.1.12
     interface: codex.ai
     instanceId: ai:codex
     config:
@@ -77,14 +77,14 @@ components:
       networkAccessEnabled: false
       webSearchMode: disabled
   - package: "@plaios/jev-orchestrator"
-    version: 0.2.2
+    version: 0.2.3
     interface: jev-orchestrator.orchestrator
     instanceId: orchestrator:jev-orchestrator
     config:
       timeZone: Europe/Rome
       routingCandidateLimit: 8
   - package: "@plaios/agent-loop"
-    version: 0.3.2
+    version: 0.3.3
     interface: agent-loop.agent
     instanceId: agent:agent-loop
     config:
@@ -93,98 +93,98 @@ components:
 
   # Owner context, manual reviews and mission checkpoints.
   - package: "@plaios/project-brain"
-    version: 0.1.3
+    version: 0.1.4
     interface: project-brain.context
     instanceId: context:project-brain
     config: {}
   - package: "@plaios/skill-learning"
-    version: 0.1.2
+    version: 0.1.3
     interface: skill-learning.context
     instanceId: context:skill-learning
     config: {}
   - package: "@plaios/action-memory-retrieval"
-    version: 0.2.3
+    version: 0.2.4
     interface: memory-retrieval.action
     instanceId: action:memory-retrieval
     config:
       defaultLimit: 20
       maxLimit: 50
   - package: "@plaios/action-lists"
-    version: 0.2.1
+    version: 0.2.2
     interface: lists.action
     instanceId: action:lists
     config: {}
   - package: "@plaios/missions"
-    version: 0.1.2
+    version: 0.1.3
     interface: missions.input
     instanceId: input:missions
     webPort: 3210
     config:
       allowedCalls: lists.manage:show,lists.manage:list
   - package: "@plaios/daily-briefing"
-    version: 0.1.2
+    version: 0.1.3
     interface: daily-briefing.input
     instanceId: input:daily-briefing
     config: {}
   - package: "@plaios/night-reflection"
-    version: 0.1.2
+    version: 0.1.3
     interface: night-reflection.input
     instanceId: input:night-reflection
     config: {}
   - package: "@plaios/personal-crm"
-    version: 0.1.2
+    version: 0.1.3
     interface: personal-crm.action
     instanceId: action:personal-crm
     config: {}
   - package: "@plaios/creator-studio"
-    version: 0.1.2
+    version: 0.1.3
     interface: creator-studio.action
     instanceId: action:creator-studio
     config: {}
   - package: "@plaios/agent-budget"
-    version: 0.1.3
+    version: 0.1.4
     interface: agent-budget.action
     instanceId: action:agent-budget
     config: {}
   - package: "@plaios/github-guardian"
-    version: 0.1.2
+    version: 0.1.3
     interface: github-guardian.input
     instanceId: input:github-guardian
     config: {}
   - package: "@plaios/research-watch"
-    version: 0.1.2
+    version: 0.1.3
     interface: research-watch.input
     instanceId: input:research-watch
     config: {}
   # Optional web.search provider and scheduled inputs. Configure a destination first.
   - package: "@plaios/action-perplexity-search"
-    version: 0.2.5
+    version: 0.2.6
     interface: perplexity-search.action
     instanceId: action:perplexity-search
     enabled: false
     config: {}
   - package: "@plaios/cronjob"
-    version: 0.3.1
+    version: 0.3.2
     interface: cronjob.input
     instanceId: input:cronjob
     enabled: false
     config: {}
   - package: "@plaios/pattern-predictor"
-    version: 0.1.6
+    version: 0.1.7
     interface: pattern-predictor.input
     instanceId: input:pattern-predictor
     enabled: false
     config: {}
 
   - package: "@plaios/developer-guide"
-    version: 0.2.4
+    version: 0.2.5
     interface: developer-guide.action
     instanceId: action:developer-guide
     config: {}
 
   # Passive display receiver. Pair each screen in Main. Media origins start empty.
   - package: "@plaios/output-video"
-    version: 0.1.2
+    version: 0.1.3
     interface: output-video.output
     instanceId: output:output-video
     config:
@@ -193,7 +193,7 @@ components:
 
   # Configure Telegram plus its owner mapping before starting this profile.
   - package: "@plaios/telegram"
-    version: 0.2.2
+    version: 0.2.3
     interface: telegram.input
     instanceId: input:telegram
     config:
@@ -201,53 +201,53 @@ components:
       maxReplyBubbles: 3
       silentFollowups: true
   - package: "@plaios/telegram"
-    version: 0.2.2
+    version: 0.2.3
     interface: telegram.output
     instanceId: output:telegram
     config: {}
   - package: "@plaios/action-telegram-media"
-    version: 0.1.2
+    version: 0.1.3
     interface: action-telegram-media.action
     instanceId: action:telegram-media
     config: {}
   - package: "@plaios/voice-echo"
-    version: 0.2.2
+    version: 0.2.3
     interface: voice-echo.input
     instanceId: input:voice-echo
     enabled: false
     config: {}
   - package: "@plaios/voice-echo"
-    version: 0.2.2
+    version: 0.2.3
     interface: voice-echo.output
     instanceId: output:voice-echo
     enabled: false
     config: {}
   - package: "@plaios/voice-live"
-    version: 0.3.2
+    version: 0.3.3
     interface: voice-live.input
     instanceId: input:voice-live
     enabled: false
     config: {}
   - package: "@plaios/desktop"
-    version: 0.1.3
+    version: 0.1.4
     interface: desktop.input
     instanceId: input:desktop
     enabled: false
     config: {}
   - package: "@plaios/desktop"
-    version: 0.1.3
+    version: 0.1.4
     interface: desktop.output
     instanceId: output:desktop
     enabled: false
     config: {}
   - package: "@plaios/action-home-assistant"
-    version: 0.3.2
+    version: 0.3.3
     interface: home-assistant.jev
     instanceId: action:action-home-assistant
     enabled: false
     config: {}
   - package: "@plaios/action-gods-eye-view"
-    version: 0.8.3
+    version: 0.8.4
     interface: gods-eye-view.action
     instanceId: action:action-gods-eye-view
     config:

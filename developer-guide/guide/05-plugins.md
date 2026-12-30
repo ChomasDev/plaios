@@ -13,7 +13,7 @@ These are workspace examples. Installed plugins vary by host. Check the target m
 | `@plaios/env-node` | `env-node.process`, `env-node.dotenv`, `env-node.map`, `env-node.composite` | Layer a test map with a file. An undeclared key must stay hidden from the consumer. |
 | `@plaios/sqlite` | `sqlite.database` | Put the same row id in two isolated scopes. Updating one must leave the other unchanged. |
 | `@plaios/events-local` | `events-local.events` | Send a count to two [subscribers](#events). One throwing must leave the other delivery intact. |
-| `@plaios/approval-center` | `approval-center.approvals` | [Approve once](#approvals), retry exactly, then prove a replay cannot spend the same grant. |
+| `@plaios/approval-center` | `approval-center.approvals` | [Allow once](#approvals) and see the held call run by itself. Prove that a replay cannot spend the same grant and that a revoked permission asks again. |
 | `@plaios/discovery-memory` | `discovery-memory.discovery` | Search for “previsioni”. Rank a forecast tag above an unrelated description. |
 | `@plaios/system1-jev` | `system1-jev.system1` | Ask a typed yes/no question. Handle missing or invalid scores safely. |
 | `@plaios/codex` | `codex.ai` | Simulate a streamed System 2 reply and check final usage and cancellation. |
@@ -63,7 +63,7 @@ These are workspace examples. Installed plugins vary by host. Check the target m
 | `@plaios/action-tiktok-series` | `tiktok-series.action` | Simulate source results for `tiktok.series`. Keep source metrics separate from episode results. |
 | `@plaios/action-perplexity-search` | `perplexity-search.action` | Use `web.search` and render a `WebSources` card by returned id. Test optional storage absent. |
 | `@plaios/action-home-assistant` | `home-assistant.action`, `home-assistant.jev` | Compare a state read with a toggle. A write must fail the direct-read predicate. |
-| `@plaios/action-cli` | `action-cli.action` | Verify `cli.run-command` rejects a command outside its allowlist and uses no shell. |
+| `@plaios/action-cli` | `action-cli.action` | Verify that `cli.run-command` rejects a command outside its allowlist. In full mode, check that `df -h` starts at once and `rm` waits for the owner. |
 | `@plaios/action-ssh` | `ssh.control`, `ssh.jev` | Use a fake paired device. Never infer permission to execute from a successful status read. |
 | `@plaios/action-t3code` | `t3code.control`, `t3code.diary` | Verify a `read_thread` response against its actual fields. Treat a generic tool call separately. The diary must save a note before it marks the chats read. |
 | `@plaios/action-gods-eye-view` | `gods-eye-view.action` | Mock `gods-eye-view.open` on a paired machine and check denial before any remote operation. |

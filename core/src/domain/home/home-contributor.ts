@@ -14,6 +14,8 @@ export interface HomeItem {
   kind: "todo" | "news" | "scheduled";
   title: string;
   detail?: string;
+  /** The exact text the owner answers about, such as a command line. Shown whole, as it is written. */
+  code?: string;
   /** When it is due, happened or will happen. Include the UTC offset. */
   at?: string;
   /**

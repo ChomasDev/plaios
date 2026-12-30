@@ -59,6 +59,7 @@ export interface HomeItem {
   title: string;
   detail?: string;
   at?: string;
+  code?: string;
   choices?: readonly { id: string; label: string; prompt?: string }[];
   prompt?: string;
   url?: string;
@@ -87,6 +88,7 @@ export interface HomeContributor {
 }
 ```
 
+- `code` is the exact text that the owner answers about, such as a command. The host shows it whole, up to 4,096 characters.
 - `todo` waits for the owner. Without `choices` they tick it, and `settleHomeItem` receives the id. With `choices` they answer in place. Resolve to `false` when the item no longer applies.
 - `news` is worth knowing. The host remembers what the owner has seen by item id, so a new fact needs a new id.
 - `scheduled` will happen by itself, at `at`.
