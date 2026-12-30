@@ -65,7 +65,7 @@ These are workspace examples. Installed plugins vary by host. Check the target m
 | `@plaios/action-home-assistant` | `home-assistant.action`, `home-assistant.jev` | Compare a state read with a toggle. A write must fail the direct-read predicate. |
 | `@plaios/action-cli` | `action-cli.action` | Verify `cli.run-command` rejects a command outside its allowlist and uses no shell. |
 | `@plaios/action-ssh` | `ssh.control`, `ssh.jev` | Use a fake paired device. Never infer permission to execute from a successful status read. |
-| `@plaios/action-t3code` | `t3code.control` | Verify a `read_thread` response against its actual fields. Treat a generic tool call separately. |
+| `@plaios/action-t3code` | `t3code.control`, `t3code.diary` | Verify a `read_thread` response against its actual fields. Treat a generic tool call separately. The diary must save a note before it marks the chats read. |
 | `@plaios/action-gods-eye-view` | `gods-eye-view.action` | Mock `gods-eye-view.open` on a paired machine and check denial before any remote operation. |
 | `@plaios/developer-guide` | `developer-guide.action` | Call `read_developer_guide` with `{"chapter":"generator"}`. Its source is this guide. |
 

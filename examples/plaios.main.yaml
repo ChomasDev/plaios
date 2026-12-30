@@ -178,7 +178,7 @@ components:
     config: {}
 
   - package: "@plaios/developer-guide"
-    version: 0.2.3
+    version: 0.2.4
     interface: developer-guide.action
     instanceId: action:developer-guide
     config: {}

@@ -1,7 +1,7 @@
 schemaVersion: 1
 id: developer-guide
 name: Developer Guide
-version: 0.2.3
+version: 0.2.4
 description: PLAIOS plugin contracts, generator checklist, examples and interactive map
 interfaces:
   - id: developer-guide.action

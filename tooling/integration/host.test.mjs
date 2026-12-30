@@ -118,7 +118,8 @@ test("Main authenticates every surface and drains asynchronous plugin cleanup on
     assert.equal((await get(path, {})).status, 401, path);
     const response = await get(path);
     assert.equal(response.status, 200, path);
-    assert.equal(response.headers.get("cache-control"), "no-store");
+    // The page is only code, so the browser may keep it and ask whether it changed. Data never stays there.
+    assert.equal(response.headers.get("cache-control"), path === "/" ? "no-cache" : "no-store");
     const text = await response.text();
     assert.ok(!text.includes(token) && !text.includes(privateValue));
   }

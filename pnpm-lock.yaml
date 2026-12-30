@@ -437,6 +437,9 @@ importers:
         specifier: workspace:*
         version: link:../remote-client
     devDependencies:
+      '@plaios/sqlite':
+        specifier: workspace:*
+        version: link:../sqlite
       '@types/node':
         specifier: 24.13.3
         version: 24.13.3
